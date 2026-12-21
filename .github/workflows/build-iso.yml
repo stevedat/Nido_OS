@@ -330,15 +330,37 @@ jobs:
           PY
           fi
 
+          if [ -c /dev/kvm ] && { [ ! -r /dev/kvm ] || [ ! -w /dev/kvm ]; }; then
+            sudo chmod 666 /dev/kvm 2>/dev/null || true
+          fi
           if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
             ACCEL_ARGS=(-accel kvm -cpu host)
+            ACCEL_LABEL="KVM"
           elif [ "${TARGET_ARCH}" = "arm64" ]; then
             ACCEL_ARGS=(-accel tcg -cpu max,pauth-impdef=on)
+            ACCEL_LABEL="TCG arm64"
           else
-            ACCEL_ARGS=(-accel tcg -cpu max)
+            ACCEL_ARGS=(-accel tcg -cpu qemu64)
+            ACCEL_LABEL="TCG amd64 qemu64"
           fi
+          echo "Launching QEMU (${TARGET_ARCH}, accel=${ACCEL_LABEL})..."
+
+          dump_boot_log() {
+            python3 - "$BOOT_LOG" <<'PY' >&2 || tail -n 80 "$BOOT_LOG" >&2
+          import re, sys
+          from pathlib import Path
+          raw = Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace")
+          clean = re.sub(r"\x1b\[[0-9;]*[A-Za-z]|\x1b[M78]", "", raw)
+          lines = [ln.strip() for ln in clean.replace("\r", "\n").splitlines() if ln.strip()]
+          non_spin = [ln for ln in lines if "running (" not in ln and not re.match(r"^\[[\s*]+\]$", ln)]
+          print(f"--- QEMU boot log ({len(lines)} raw lines, {len(non_spin)} non-spinner lines) ---")
+          for ln in non_spin[-120:]:
+              print(ln)
+          PY
+          }
 
           : > "$BOOT_LOG"
+          BOOT_START=$SECONDS
           if [ "${TARGET_ARCH}" = "amd64" ]; then
             qemu-system-x86_64 \
               -machine q35 "${ACCEL_ARGS[@]}" \
@@ -362,12 +384,12 @@ jobs:
           fi
           QEMU_PID=$!
 
-          DEADLINE=$((SECONDS + 420))
+          DEADLINE=$((SECONDS + 540))
           BOOTED=0
           while [ "$SECONDS" -lt "$DEADLINE" ]; do
             if grep -qE "(File system layers are missing|Unable to find a medium|overlay mount failed|Kernel panic|Failed to start initrd-switch-root|Failed to start .*snapd\.seeded\.service|Entering emergency mode|\(initramfs\))" "$BOOT_LOG" 2>/dev/null; then
               echo "ERROR: Live boot failure detected in QEMU serial log:" >&2
-              tail -n 80 "$BOOT_LOG" >&2
+              dump_boot_log
               exit 1
             fi
             if grep -iEq "(Reached target .*Multi-User System|login:)" "$BOOT_LOG" 2>/dev/null; then
@@ -376,15 +398,15 @@ jobs:
             fi
             if ! kill -0 "$QEMU_PID" 2>/dev/null; then
               echo "ERROR: QEMU exited unexpectedly:" >&2
-              tail -n 80 "$BOOT_LOG" >&2
+              dump_boot_log
               exit 1
             fi
             sleep 2
           done
-          [ "$BOOTED" -eq 1 ] || { echo "ERROR: Timed out waiting for QEMU live boot" >&2; tail -n 80 "$BOOT_LOG" >&2; exit 1; }
+          [ "$BOOTED" -eq 1 ] || { echo "ERROR: Timed out (540s) waiting for QEMU live boot (${ACCEL_LABEL})" >&2; dump_boot_log; exit 1; }
           kill "$QEMU_PID" 2>/dev/null || true
           QEMU_PID=""
-          echo "QEMU live boot verification succeeded for ${{ matrix.arch }}."
+          echo "QEMU live boot verification succeeded for ${{ matrix.arch }} in $((SECONDS - BOOT_START))s (${ACCEL_LABEL})."
 
       - name: Record ISO checksum & metadata
         run: |
