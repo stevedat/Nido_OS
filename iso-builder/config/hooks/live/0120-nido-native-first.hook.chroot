@@ -1,0 +1,179 @@
+#!/usr/bin/env bash
+# Hook 0120: Ubuntu-Nido Native-First policy
+# - Installs official Brave Browser DEB (amd64 & arm64) with verified GPG key + package-specific APT pinning
+#   paired with NidoOS De-bloat Managed Policy (/etc/brave/policies/managed/00-nidoos-defaults.json)
+# - Preserves upstream Ubuntu security updates (unattended-upgrades) and firmware updates (fwupd)
+# - Registers Flathub remote WITHOUT preloading Flatpak applications or runtimes
+# - Preserves snapd and Live Installer (ubuntu-desktop-bootstrap); schedules installed-system
+#   cleanup of Ubuntu App Center (snap-store) and Firefox Snap via nido-native-first-cleanup.service
+set -euo pipefail
+export DEBIAN_FRONTEND=noninteractive
+
+APT_LOCK_TIMEOUT="${APT_LOCK_TIMEOUT:-600}"
+APT_GET=(apt-get -o "DPkg::Lock::Timeout=${APT_LOCK_TIMEOUT}")
+
+echo "[Ubuntu-Nido] Configuring official Brave Browser APT repository (verified GPG + package-specific pin)..."
+if [ -x /usr/libexec/nido-hub/nido-pkg-helper ]; then
+  /usr/libexec/nido-hub/nido-pkg-helper setup-vendor brave
+else
+  echo "ERROR: Missing /usr/libexec/nido-hub/nido-pkg-helper (install nido-hub package first)" >&2
+  exit 1
+fi
+
+echo "[Ubuntu-Nido] Installing official Brave Browser native DEB (default NidoOS browser)..."
+"${APT_GET[@]}" update
+"${APT_GET[@]}" install -y --no-install-recommends brave-browser
+
+# Verify brave-browser is a real native DEB binary (zero Snap wrapper) and NidoOS De-bloat policy exists
+if [ ! -x /usr/bin/brave-browser ] || grep -qs "snap install" /usr/bin/brave-browser 2>/dev/null; then
+  echo "ERROR: /usr/bin/brave-browser is missing or invalid!" >&2
+  exit 1
+fi
+if [ ! -f /etc/brave/policies/managed/00-nidoos-defaults.json ]; then
+  echo "ERROR: Missing NidoOS Brave de-bloat policy (/etc/brave/policies/managed/00-nidoos-defaults.json)!" >&2
+  exit 1
+fi
+
+# Set Brave as default system web browser (alternatives + system XDG mimeapps; user choice overrides)
+if command -v update-alternatives >/dev/null 2>&1; then
+  _brave_alt="$(update-alternatives --list x-www-browser 2>/dev/null | grep -m1 brave || true)"
+  if [ -n "$_brave_alt" ]; then
+    update-alternatives --set x-www-browser "$_brave_alt" >/dev/null 2>&1 || true
+  fi
+  _brave_gnome_alt="$(update-alternatives --list gnome-www-browser 2>/dev/null | grep -m1 brave || true)"
+  if [ -n "$_brave_gnome_alt" ]; then
+    update-alternatives --set gnome-www-browser "$_brave_gnome_alt" >/dev/null 2>&1 || true
+  fi
+fi
+for _sys_mf in /usr/share/applications/ubuntu-mimeapps.list /usr/share/applications/gnome-mimeapps.list; do
+  if [ -f "$_sys_mf" ]; then
+    sed -i -E \
+      -e 's/firefox_firefox\.desktop/brave-browser.desktop/g' \
+      -e 's/firefox\.desktop/brave-browser.desktop/g' \
+      "$_sys_mf" || true
+  fi
+done
+if command -v python3 >/dev/null 2>&1 && [ -f /usr/share/applications/brave-browser.desktop ]; then
+  python3 - <<'PYBRAVEMIME' || true
+import os
+from pathlib import Path
+
+updates = {
+    "x-scheme-handler/http": "brave-browser.desktop",
+    "x-scheme-handler/https": "brave-browser.desktop",
+    "text/html": "brave-browser.desktop",
+    "application/xhtml+xml": "brave-browser.desktop",
+}
+xdg_dir = Path("/etc/xdg")
+xdg_dir.mkdir(parents=True, exist_ok=True)
+for fname in ("mimeapps.list", "ubuntu-mimeapps.list", "gnome-mimeapps.list"):
+    target = xdg_dir / fname
+    lines = target.read_text(encoding="utf-8", errors="replace").splitlines() if target.is_file() else []
+    out, in_default, saw_default, written = [], False, False, set()
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            if in_default:
+                for k, v in updates.items():
+                    if k not in written:
+                        out.append(f"{k}={v}")
+                        written.add(k)
+            in_default = stripped == "[Default Applications]"
+            saw_default = saw_default or in_default
+            out.append(line)
+            continue
+        if in_default and "=" in line and not stripped.startswith("#"):
+            key = line.split("=", 1)[0].strip()
+            if key in updates:
+                if key not in written:
+                    out.append(f"{key}={updates[key]}")
+                    written.add(key)
+                continue
+        out.append(line)
+    if not saw_default:
+        if out and out[-1].strip():
+            out.append("")
+        out.append("[Default Applications]")
+        for k, v in updates.items():
+            out.append(f"{k}={v}")
+    elif in_default:
+        for k, v in updates.items():
+            if k not in written:
+                out.append(f"{k}={v}")
+                written.add(k)
+    tmp = target.with_name(f".{target.name}.nido-tmp.{os.getpid()}")
+    tmp.write_text("\n".join(out) + "\n", encoding="utf-8")
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, target)
+PYBRAVEMIME
+fi
+
+echo "[Ubuntu-Nido] Verifying upstream security updates (unattended-upgrades) and firmware (fwupd)..."
+dpkg -s unattended-upgrades >/dev/null
+dpkg -s fwupd >/dev/null
+if [ ! -f /etc/apt/apt.conf.d/20auto-upgrades ]; then
+  cat > /etc/apt/apt.conf.d/20auto-upgrades <<'AUTOUP'
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+AUTOUP
+fi
+
+# Stage upstream Ubuntu security-only unattended-upgrades policy as a template under
+# /usr/share/ubuntu-nido/ and activate it on FIRST BOOT via native-first-cleanup.
+# Keeping /etc/apt/apt.conf.d/51nidoos-unattended-upgrades absent during ISO installation
+# prevents Subiquity's synchronous `unattended-upgrades -v` step from downloading hundreds
+# of MB of `-updates` packages and rebuilding initramfs during standard installation.
+mkdir -p /usr/share/ubuntu-nido
+cat > /usr/share/ubuntu-nido/51nidoos-unattended-upgrades.conf <<'UNATT'
+#clear Unattended-Upgrade::Allowed-Origins;
+Unattended-Upgrade::Allowed-Origins {
+  "Ubuntu:${distro_codename}-security";
+  "UbuntuESMApps:${distro_codename}-apps-security";
+  "UbuntuESM:${distro_codename}-infra-security";
+  // NidoOS first-party security-only channel: feature releases stay in the
+  // main suite and are NOT auto-installed; publish security builds into
+  // dists/${distro_codename}-security for unattended rollout.
+  "Ubuntu-Nido:${distro_codename}-security";
+};
+UNATT
+chmod 0644 /usr/share/ubuntu-nido/51nidoos-unattended-upgrades.conf
+rm -f /etc/apt/apt.conf.d/51nidoos-unattended-upgrades
+
+echo "[Ubuntu-Nido] Registering optional Flathub remote (zero preloaded Flatpak apps or runtimes)..."
+if command -v flatpak >/dev/null 2>&1; then
+  flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo || true
+fi
+
+# Ensure Ubuntu 'universe' component stays enabled in ubuntu.sources so on-demand
+# printer drivers (printer-driver-escpr, printer-driver-gutenprint, etc.) are APT-ready.
+if [ -f /etc/apt/sources.list.d/ubuntu.sources ] && command -v python3 >/dev/null 2>&1; then
+  python3 - <<'PY'
+from pathlib import Path
+p = Path("/etc/apt/sources.list.d/ubuntu.sources")
+raw = p.read_text(encoding="utf-8", errors="replace")
+out = []
+for line in raw.splitlines():
+    if line.startswith("Components:"):
+        comps = line.split(":", 1)[1].split()
+        if "universe" not in comps:
+            comps.append("universe")
+        out.append("Components: " + " ".join(comps))
+    else:
+        out.append(line)
+p.write_text("\n".join(out) + ("\n" if raw.endswith("\n") else ""), encoding="utf-8")
+PY
+fi
+
+# Keep CUPS & Avahi services ready for zero-driver IPP/AirPrint/ipp-usb printers
+if command -v systemctl >/dev/null 2>&1; then
+  systemctl enable cups.service avahi-daemon.service >/dev/null 2>&1 || true
+fi
+
+# Preserve snapd & ubuntu-desktop-bootstrap; schedule post-install removal of snap-store
+if [ -f /usr/lib/systemd/system/nido-native-first-cleanup.service ]; then
+  mkdir -p /etc/systemd/system/multi-user.target.wants
+  ln -sf /usr/lib/systemd/system/nido-native-first-cleanup.service \
+    /etc/systemd/system/multi-user.target.wants/nido-native-first-cleanup.service
+fi
+
+echo "[Ubuntu-Nido] Native-First hook 0120 completed."

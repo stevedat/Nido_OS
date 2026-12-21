@@ -1,0 +1,199 @@
+#!/usr/bin/env bash
+# Hook 0100: Ubuntu-Nido GNOME branding, Vietnamese locale, fonts, cursor, and release metadata
+set -euo pipefail
+export DEBIAN_FRONTEND=noninteractive
+
+NIDO_VERSION="${NIDO_VERSION:-0.2.1}"
+BASE_UBUNTU_VERSION="${UBUNTU_VERSION:-}"
+UBUNTU_CODENAME="${UBUNTU_CODENAME:-resolute}"
+
+# Read upstream UBUNTU_CODENAME / VERSION_ID if present in base rootfs
+if [ -f /etc/os-release ]; then
+  # shellcheck disable=SC1091
+  . /etc/os-release || true
+  UBUNTU_CODENAME="${UBUNTU_CODENAME:-resolute}"
+  if [ -z "$BASE_UBUNTU_VERSION" ] && [ -n "${VERSION_ID:-}" ]; then
+    BASE_UBUNTU_VERSION="$VERSION_ID"
+  fi
+fi
+UBUNTU_VERSION="${BASE_UBUNTU_VERSION:-26.04}"
+
+echo "[Ubuntu-Nido] Configuring Vietnamese locale & Asia/Ho_Chi_Minh timezone..."
+sed -i 's/^# *vi_VN.UTF-8 UTF-8/vi_VN.UTF-8 UTF-8/' /etc/locale.gen 2>/dev/null || true
+sed -i 's/^# *en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen 2>/dev/null || true
+locale-gen vi_VN.UTF-8 en_US.UTF-8 >/dev/null 2>&1 || locale-gen >/dev/null 2>&1 || true
+
+cat > /etc/default/locale <<'LOCALE'
+LANG=vi_VN.UTF-8
+LOCALE
+
+ln -snf /usr/share/zoneinfo/Asia/Ho_Chi_Minh /etc/localtime
+printf 'Asia/Ho_Chi_Minh\n' > /etc/timezone
+
+echo "[Ubuntu-Nido] Installing Be Vietnam Pro static TTF fonts & Bibata cursor..."
+FONT_DIR="/usr/share/fonts/truetype/be-vietnam-pro"
+rm -rf "$FONT_DIR"
+mkdir -p "$FONT_DIR"
+if curl -fsSL --retry 3 --connect-timeout 15 --max-time 60 \
+  "https://github.com/bettergui/BeVietnamPro/archive/refs/heads/main.zip" \
+  -o /tmp/be-vietnam-pro.zip; then
+  if file /tmp/be-vietnam-pro.zip | grep -qi "zip"; then
+    rm -rf /tmp/be-vietnam-pro-extract
+    unzip -qo /tmp/be-vietnam-pro.zip -d /tmp/be-vietnam-pro-extract/
+    # Install ONLY static TTFs (fonts/ttf/*.ttf); exclude variable *[wght].ttf to prevent
+    # Fontconfig/Pango/Skia weight-matching conflicts with Vietnamese diacritics.
+    find /tmp/be-vietnam-pro-extract/ -path '*/fonts/ttf/*.ttf' ! -name '*[[]*' -exec cp {} "$FONT_DIR/" \;
+    if ! ls "$FONT_DIR"/*.ttf >/dev/null 2>&1; then
+      find /tmp/be-vietnam-pro-extract/ -name '*.ttf' ! -path '*/variable/*' ! -name '*[[]*' -exec cp {} "$FONT_DIR/" \;
+    fi
+    chmod 0644 "$FONT_DIR"/*.ttf 2>/dev/null || true
+  fi
+  rm -rf /tmp/be-vietnam-pro.zip /tmp/be-vietnam-pro-extract
+fi
+
+if command -v fc-cache >/dev/null 2>&1; then
+  fc-cache -rf >/dev/null 2>&1 || true
+fi
+
+if command -v fc-match >/dev/null 2>&1; then
+  MATCH_VI="$(fc-match -f '%{family}' ':charset=1ec7' 2>/dev/null || true)"
+  MATCH_UBUNTU_VI="$(fc-match -f '%{family}' 'Ubuntu:charset=1ec7' 2>/dev/null || true)"
+  echo "[Ubuntu-Nido] Fontconfig U+1EC7 ('ệ') match: default='${MATCH_VI}' ubuntu='${MATCH_UBUNTU_VI}'"
+fi
+
+BIBATA_VER="2.0.6"
+if curl -fsSL --retry 3 --connect-timeout 15 --max-time 60 \
+  "https://github.com/ful1e5/Bibata_Cursor/releases/download/v${BIBATA_VER}/Bibata-Modern-Classic.tar.xz" \
+  -o /tmp/bibata.tar.xz; then
+  tar -xf /tmp/bibata.tar.xz -C /usr/share/icons/ || true
+  rm -f /tmp/bibata.tar.xz
+fi
+
+echo "[NidoOS] Writing NidoOS release identity (Ubuntu ${UBUNTU_VERSION} LTS base)..."
+cat > /etc/nido-release <<NIDOREL
+NAME="NidoOS"
+VERSION="${NIDO_VERSION}"
+VERSION_ID="${NIDO_VERSION}"
+BASE_DISTRO="Ubuntu ${UBUNTU_VERSION} LTS (${UBUNTU_CODENAME})"
+UBUNTU_CODENAME="${UBUNTU_CODENAME}"
+ID=nidoos
+ID_LIKE="ubuntu debian"
+PRETTY_NAME="NidoOS ${NIDO_VERSION}"
+HOME_URL="https://nidoos.nido-holdings.com"
+NIDOREL
+
+ensure_divert_backup() {
+  local dst="$1"
+  local div="$2"
+  local existed=0
+  local was_undiverted=0
+  local cur=""
+  local err=""
+
+  if ! command -v dpkg-divert >/dev/null 2>&1; then
+    echo "WARNING: [NidoOS] Preserved ${dst} because dpkg-divert is unavailable." >&2
+    return 1
+  fi
+  if [ -e "$dst" ] || [ -L "$dst" ]; then
+    existed=1
+  fi
+  cur="$(dpkg-divert --truename "$dst" 2>/dev/null || true)"
+  if [ -z "$cur" ]; then
+    echo "WARNING: [NidoOS] Preserved ${dst} because dpkg-divert --truename returned empty." >&2
+    return 1
+  fi
+  if [ "$cur" = "$dst" ]; then
+    was_undiverted=1
+    mkdir -p "$(dirname "$div")"
+    if [ "$existed" -eq 1 ]; then
+      if ! err="$(dpkg-divert --local --rename --divert "$div" --add "$dst" 2>&1)"; then
+        echo "WARNING: [NidoOS] Preserved ${dst} because dpkg-divert failed: ${err}" >&2
+        return 1
+      fi
+    else
+      if ! err="$(dpkg-divert --local --no-rename --divert "$div" --add "$dst" 2>&1)"; then
+        echo "WARNING: [NidoOS] Preserved ${dst} because dpkg-divert failed: ${err}" >&2
+        return 1
+      fi
+    fi
+    cur="$(dpkg-divert --truename "$dst" 2>/dev/null || true)"
+  fi
+  if [ "$cur" != "$div" ]; then
+    echo "WARNING: [NidoOS] Preserved ${dst} due to conflicting dpkg-divert target (${cur:-<empty>} != ${div})." >&2
+    return 1
+  fi
+  if [ "$was_undiverted" -eq 1 ] && [ "$existed" -eq 1 ] && [ ! -e "$cur" ] && [ ! -L "$cur" ]; then
+    echo "WARNING: [NidoOS] Preserved ${dst} because diverted backup ${cur} is missing after rename." >&2
+    return 1
+  fi
+  return 0
+}
+
+mkdir -p /usr/lib
+if ensure_divert_backup /usr/lib/os-release /usr/lib/os-release.ubuntu; then
+  if [ ! -e /usr/lib/os-release ] || [ -e /usr/lib/os-release.ubuntu ] || [ -L /usr/lib/os-release.ubuntu ] || grep -qs '^NAME="NidoOS"$' /usr/lib/os-release 2>/dev/null; then
+    cat > /usr/lib/os-release <<OSREL
+PRETTY_NAME="NidoOS ${NIDO_VERSION} LTS"
+NAME="NidoOS"
+VERSION_ID="${UBUNTU_VERSION}"
+VERSION="${NIDO_VERSION} LTS"
+VERSION_CODENAME=${UBUNTU_CODENAME}
+ID=nidoos
+ID_LIKE="ubuntu debian"
+ANSI_COLOR="0;36"
+VENDOR_NAME="Nido Holdings"
+VENDOR_URL="https://nido-holdings.com"
+HOME_URL="https://nidoos.nido-holdings.com"
+SUPPORT_URL="https://nidoos.nido-holdings.com"
+BUG_REPORT_URL="https://github.com/stevedat/Nido_OS/issues"
+UBUNTU_CODENAME=${UBUNTU_CODENAME}
+LOGO=nidoos-logo
+OSREL
+  else
+    echo "WARNING: [NidoOS] Refused to overwrite /usr/lib/os-release without backup." >&2
+  fi
+fi
+if [ -L /etc/os-release ] || [ ! -e /etc/os-release ] || ensure_divert_backup /etc/os-release /etc/os-release.ubuntu; then
+  if [ -L /etc/os-release ] || [ ! -e /etc/os-release ] || [ -e /etc/os-release.ubuntu ] || [ -L /etc/os-release.ubuntu ]; then
+    ln -snf ../usr/lib/os-release /etc/os-release
+  else
+    echo "WARNING: [NidoOS] Refused to replace /etc/os-release without backup." >&2
+  fi
+fi
+
+if ensure_divert_backup /etc/lsb-release /etc/lsb-release.ubuntu; then
+  if [ ! -e /etc/lsb-release ] || [ -e /etc/lsb-release.ubuntu ] || [ -L /etc/lsb-release.ubuntu ] || grep -qs '^DISTRIB_ID=NidoOS$' /etc/lsb-release 2>/dev/null; then
+    cat > /etc/lsb-release <<LSBREL
+DISTRIB_ID=NidoOS
+DISTRIB_RELEASE=${NIDO_VERSION}
+DISTRIB_CODENAME=${UBUNTU_CODENAME}
+DISTRIB_DESCRIPTION="NidoOS ${NIDO_VERSION} LTS"
+LSBREL
+  else
+    echo "WARNING: [NidoOS] Refused to overwrite /etc/lsb-release without backup." >&2
+  fi
+fi
+
+if ensure_divert_backup /etc/issue /etc/issue.ubuntu; then
+  if [ ! -e /etc/issue ] || [ -e /etc/issue.ubuntu ] || [ -L /etc/issue.ubuntu ] || grep -qs '^NidoOS ' /etc/issue 2>/dev/null; then
+    printf 'NidoOS %s LTS \\n \\l\n\n' "${NIDO_VERSION}" > /etc/issue
+  else
+    echo "WARNING: [NidoOS] Refused to overwrite /etc/issue without backup." >&2
+  fi
+fi
+if ensure_divert_backup /etc/issue.net /etc/issue.net.ubuntu; then
+  if [ ! -e /etc/issue.net ] || [ -e /etc/issue.net.ubuntu ] || [ -L /etc/issue.net.ubuntu ] || grep -qs '^NidoOS ' /etc/issue.net 2>/dev/null; then
+    printf 'NidoOS %s LTS\n' "${NIDO_VERSION}" > /etc/issue.net
+  else
+    echo "WARNING: [NidoOS] Refused to overwrite /etc/issue.net without backup." >&2
+  fi
+fi
+
+if [ -d /etc/dconf/db/local.d ]; then
+  dconf compile /etc/dconf/db/local /etc/dconf/db/local.d >/dev/null 2>&1 || dconf update >/dev/null 2>&1 || true
+fi
+if [ -d /etc/dconf/db/gdm.d ]; then
+  dconf compile /etc/dconf/db/gdm /etc/dconf/db/gdm.d >/dev/null 2>&1 || dconf update >/dev/null 2>&1 || true
+fi
+
+echo "[NidoOS] Hook 0100 completed."

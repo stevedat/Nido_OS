@@ -1,0 +1,28 @@
+name: Feature Request
+description: Suggest an improvement for NidoOS or NidoHub
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - ISO Builder / GNOME Desktop
+        - NidoHub / App Store
+        - SenBoard / Sen Việt (VieLotusIM / nido-ime-bridge)
+        - NidoOffice
+        - NidoBox
+        - Email (Hylki / Geary / Himalaya)
+        - NidoAI Gateway
+        - NidoAgent CLI
+        - Documentation
+    validations:
+      required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary & Use Case
+      description: Describe the workflow you want supported and why it belongs in NidoOS.
+    validations:
+      required: true

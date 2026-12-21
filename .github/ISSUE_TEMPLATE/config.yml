@@ -1,0 +1,14 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Official NidoOS Website & Downloads
+    url: https://nidoos.nido-holdings.com
+    about: Download amd64/arm64 ISOs, verify SHA-256 checksums, and read release notes.
+  - name: Community Discussions & Q&A
+    url: https://github.com/stevedat/Nido_OS/discussions
+    about: Ask installation questions, share hardware reports, or discuss ideas.
+  - name: Security Vulnerability Report
+    url: https://github.com/stevedat/Nido_OS/security/policy
+    about: Please do not report security vulnerabilities in public issues. Follow the private disclosure instructions here.
+  - name: Documentation (Tiếng Việt)
+    url: https://github.com/stevedat/Nido_OS/blob/main/docs/README.vi.md
+    about: Yêu cầu phần cứng, liên kết tải bộ cài và hướng dẫn build bằng tiếng Việt.

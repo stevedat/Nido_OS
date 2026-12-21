@@ -1,0 +1,35 @@
+name: Bug Report
+description: Report a bug in NidoOS ISO, SenBoard / Sen Việt IM, NidoAI Gateway, or NidoAgent CLI
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: NidoOS Version
+      placeholder: "e.g. 0.2.1 (Ubuntu 26.04 LTS)"
+    validations:
+      required: true
+  - type: dropdown
+    id: arch
+    attributes:
+      label: Architecture
+      options:
+        - amd64 (x86_64)
+        - arm64 (aarch64)
+    validations:
+      required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: Hardware / VM Model
+      placeholder: "e.g. ThinkPad T14 / Apple Silicon UTM VM / QEMU"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Describe the bug and steps to reproduce
+      placeholder: "What happened? Include output of `nido-doctor` or `cat /etc/nido-release` (with any personal details redacted)."
+    validations:
+      required: true

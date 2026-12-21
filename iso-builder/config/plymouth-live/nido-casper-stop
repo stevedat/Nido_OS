@@ -1,0 +1,159 @@
+#!/bin/sh
+# NidoOS Live shutdown/eject handler (replaces stock /sbin/casper-stop in Live layer).
+# Pre-caches Plymouth & reboot binaries into Linux page cache BEFORE ejecting /cdrom,
+# ensures the graphical NidoOS Plymouth card is displayed (zero console/code noise),
+# and transitions cleanly to "Restarting NidoOS..." upon Enter/Space.
+
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+NAME=casper
+DO_SNAPSHOT=/sbin/${NAME}-snapshot
+
+# Exit if system was not booted by casper
+[ -f /run/.casper-boot ] || exit 0
+
+# Exit if booted from an ISO image file rather than removable media
+grep -qs find_iso= /proc/cmdline && exit 0
+
+[ -r /etc/${NAME}.conf ] && . /etc/${NAME}.conf
+
+# Read-cache files & shared libraries into kernel page cache before media eject
+cache_path() {
+    _p="$1"
+    [ -e "$_p" ] || return 0
+    if [ -d "$_p" ]; then
+        for _f in $(find "$_p" -type f 2>/dev/null); do
+            cat "$_f" >/dev/null 2>&1 || true
+        done
+    elif [ -f "$_p" ]; then
+        cat "$_p" >/dev/null 2>&1 || true
+        if [ -x "$_p" ] && command -v ldd >/dev/null 2>&1; then
+            for _lib in $(ldd "$_p" 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i ~ /^\//) print $i}'); do
+                [ -f "$_lib" ] && cat "$_lib" >/dev/null 2>&1 || true
+            done
+        fi
+    fi
+}
+
+ensure_plymouth_gui() {
+    if command -v plymouth >/dev/null 2>&1 && plymouth --ping >/dev/null 2>&1; then
+        return 0
+    fi
+    # Only attempt to launch graphical plymouthd if framebuffer or DRM device exists
+    if [ ! -e /dev/dri/card0 ] && [ ! -e /dev/fb0 ]; then
+        return 1
+    fi
+    if [ -x /usr/sbin/plymouthd ]; then
+        _mode="reboot"
+        if systemctl list-jobs 2>/dev/null | grep -qE 'poweroff|halt'; then
+            _mode="shutdown"
+        fi
+        /usr/sbin/plymouthd --mode="$_mode" --attach-to-session >/dev/null 2>&1 || true
+        _i=0
+        while [ "$_i" -lt 15 ]; do
+            if plymouth --ping >/dev/null 2>&1; then
+                plymouth show-splash >/dev/null 2>&1 || true
+                return 0
+            fi
+            sleep 0.1
+            _i=$((_i + 1))
+        done
+    fi
+    return 1
+}
+
+do_stop() {
+    logger -t "${NAME}" "resyncing snapshots and pre-caching NidoOS Live shutdown GUI..." 2>/dev/null || true
+
+    if [ -n "${ROOTSNAP:-}" ] && [ -x "$DO_SNAPSHOT" ]; then
+        "$DO_SNAPSHOT" --resync-string="${ROOTSNAP}" || true
+    fi
+    if [ -n "${HOMESNAP:-}" ] && [ -x "$DO_SNAPSHOT" ]; then
+        "$DO_SNAPSHOT" --resync-string="${HOMESNAP}" || true
+    fi
+
+    # Skip eject prompt on netboot
+    if [ -n "${NETBOOT:-}" ] || grep -qs netboot /proc/cmdline \
+        || grep -qsi 'root=/dev/nfs' /proc/cmdline \
+        || grep -qsi 'root=/dev/cifs' /proc/cmdline; then
+        return 0
+    fi
+
+    prompt=1
+    if grep -qs noprompt /proc/cmdline || [ -e /run/casper-no-prompt ]; then
+        prompt=
+    fi
+
+    # Pre-cache reboot/plymouth binaries, libraries, and NidoOS Live GUI cards into RAM
+    for _path in \
+        "$(command -v halt 2>/dev/null)" \
+        "$(command -v reboot 2>/dev/null)" \
+        "$(command -v chvt 2>/dev/null)" \
+        "$(command -v stty 2>/dev/null)" \
+        "$(command -v eject 2>/dev/null)" \
+        "$(command -v plymouth 2>/dev/null)" \
+        /usr/sbin/plymouthd \
+        /etc/plymouth \
+        /usr/share/plymouth/themes/nidoos-live \
+        /usr/lib/*/plymouth \
+        /lib/systemd \
+        /etc/systemd \
+        /lib/*/libnss_files* \
+        /usr/lib/*/libnss_files* \
+        /etc/nsswitch.conf; do
+        [ -n "$_path" ] && cache_path "$_path"
+    done
+
+    device="$(awk '$2 == "/cdrom" {print $1; exit}' /proc/mounts 2>/dev/null || true)"
+    [ -n "$device" ] || return 0
+
+    # Lazy unmount partition and resolve parent removable block device
+    if [ -b "$device" ] && [ ! -f "/sys/block/$(basename "$device")/removable" ]; then
+        umount -l "$device" >/dev/null 2>&1 || true
+        sync
+        _parent="$(readlink -f "/sys/class/block/$(basename "$device")/.." 2>/dev/null || true)"
+        if [ -n "$_parent" ] && [ -b "/dev/$(basename "$_parent")" ]; then
+            device="/dev/$(basename "$_parent")"
+        fi
+    fi
+
+    if [ -r "/sys/block/$(basename "$device")/removable" ] \
+        && [ "$(cat "/sys/block/$(basename "$device")/removable" 2>/dev/null)" = "0" ]; then
+        return 0
+    fi
+
+    # Silence tty1 cursor & residual lines before handing screen to Plymouth GUI
+    printf '\033[?25l\033[2J\033[H' > /dev/tty1 2>/dev/null || true
+
+    _gui_ok=0
+    if [ -n "$prompt" ] && ensure_plymouth_gui; then
+        _gui_ok=1
+        chvt 63 >/dev/null 2>&1 || true
+        plymouth show-splash >/dev/null 2>&1 || true
+        plymouth display-message --text="NIDOOS_EJECT_PROMPT" >/dev/null 2>&1 \
+            || plymouth message --text="NIDOOS_EJECT_PROMPT" >/dev/null 2>&1 || true
+    fi
+
+    eject -p -m "$device" >/dev/null 2>&1 || true
+
+    [ -n "$prompt" ] || return 0
+
+    if [ "$_gui_ok" -eq 1 ] && plymouth --ping >/dev/null 2>&1; then
+        _keys="$(printf '\r\n ')"
+        plymouth watch-keystroke --keys="$_keys" >/dev/null 2>&1 \
+            || plymouth watch-keystroke >/dev/null 2>&1 || true
+        plymouth display-message --text="NIDOOS_RESTARTING" >/dev/null 2>&1 || true
+    else
+        # Clean headless/serial text fallback (zero systemd noise)
+        stty sane < /dev/console 2>/dev/null || true
+        printf '\033[?25l\033[2J\033[H\n\n\n' > /dev/console 2>/dev/null || true
+        printf '      +------------------------------------------------------------+\n' > /dev/console 2>/dev/null || true
+        printf '      |                         NidoOS                             |\n' > /dev/console 2>/dev/null || true
+        printf '      |                                                            |\n' > /dev/console 2>/dev/null || true
+        printf '      |   Remove the installation medium, then press ENTER.        |\n' > /dev/console 2>/dev/null || true
+        printf '      |   Rut USB cai dat khoi may, sau do nhan ENTER.             |\n' > /dev/console 2>/dev/null || true
+        printf '      +------------------------------------------------------------+\n\n' > /dev/console 2>/dev/null || true
+        read _unused < /dev/console 2>/dev/null || true
+    fi
+}
+
+do_stop

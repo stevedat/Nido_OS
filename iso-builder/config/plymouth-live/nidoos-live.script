@@ -1,0 +1,137 @@
+// NidoOS Live Plymouth GUI Theme (OLED Obsidian #04070B + Teal-Slate)
+// All PNG assets are preloaded into RAM on splash start so removing the USB
+// medium before pressing Enter requires zero disk I/O and shows zero console text.
+
+Window.SetBackgroundTopColor(0.0157, 0.0275, 0.0431);
+Window.SetBackgroundBottomColor(0.0157, 0.0275, 0.0431);
+
+screen_w = Window.GetWidth();
+screen_h = Window.GetHeight();
+screen_x = Window.GetX();
+screen_y = Window.GetY();
+
+// Preload all visual assets into RAM while /cdrom is still mounted
+logo_img = Image("nidoos-logo.png");
+eject_raw = Image("remove-medium-card.png");
+restart_raw = Image("restarting-card.png");
+
+// Scale cards gracefully on compact VGA framebuffers (e.g. 800x600) without clipping
+max_card_w = Math.Int(screen_w * 0.88);
+if (eject_raw.GetWidth() > max_card_w && max_card_w > 0) {
+    scale_h = Math.Int(eject_raw.GetHeight() * max_card_w / eject_raw.GetWidth());
+    eject_img = eject_raw.Scale(max_card_w, scale_h);
+} else {
+    eject_img = eject_raw;
+}
+
+if (restart_raw.GetWidth() > max_card_w && max_card_w > 0) {
+    rscale_h = Math.Int(restart_raw.GetHeight() * max_card_w / restart_raw.GetWidth());
+    restart_img = restart_raw.Scale(max_card_w, rscale_h);
+} else {
+    restart_img = restart_raw;
+}
+
+spinner_count = 24;
+for (i = 0; i < spinner_count; i++) {
+    idx = i + 1;
+    if (idx < 10) {
+        fname = "spinner-0" + idx + ".png";
+    } else {
+        fname = "spinner-" + idx + ".png";
+    }
+    spinner_imgs[i] = Image(fname);
+}
+
+// Busy state: centered NidoOS logo + sleek emerald-teal ring spinner
+logo_sprite = Sprite(logo_img);
+logo_sprite.SetX(screen_x + Math.Int((screen_w - logo_img.GetWidth()) / 2));
+logo_sprite.SetY(screen_y + Math.Int(screen_h * 0.44 - logo_img.GetHeight() / 2));
+logo_sprite.SetZ(10);
+logo_sprite.SetOpacity(1);
+
+spinner_sprite = Sprite(spinner_imgs[0]);
+spinner_sprite.SetX(screen_x + Math.Int((screen_w - spinner_imgs[0].GetWidth()) / 2));
+spinner_sprite.SetY(screen_y + Math.Int(screen_h * 0.44 + logo_img.GetHeight() / 2 + 28));
+spinner_sprite.SetZ(10);
+spinner_sprite.SetOpacity(1);
+
+// Eject state: centered graphical "Remove Installation Medium / Press Enter" card
+eject_sprite = Sprite(eject_img);
+eject_sprite.SetX(screen_x + Math.Int((screen_w - eject_img.GetWidth()) / 2));
+eject_sprite.SetY(screen_y + Math.Int((screen_h - eject_img.GetHeight()) / 2));
+eject_sprite.SetZ(20);
+eject_sprite.SetOpacity(0);
+
+// Restarting state: clean post-Enter caption beneath logo
+restart_sprite = Sprite(restart_img);
+restart_sprite.SetX(screen_x + Math.Int((screen_w - restart_img.GetWidth()) / 2));
+restart_sprite.SetY(screen_y + Math.Int(screen_h * 0.44 + logo_img.GetHeight() / 2 + 16));
+restart_sprite.SetZ(20);
+restart_sprite.SetOpacity(0);
+
+ui_state = "busy";
+tick = 0;
+
+fun show_busy() {
+    ui_state = "busy";
+    logo_sprite.SetOpacity(1);
+    spinner_sprite.SetOpacity(1);
+    eject_sprite.SetOpacity(0);
+    restart_sprite.SetOpacity(0);
+}
+
+fun show_eject_card() {
+    ui_state = "eject";
+    logo_sprite.SetOpacity(0);
+    spinner_sprite.SetOpacity(0);
+    restart_sprite.SetOpacity(0);
+    eject_sprite.SetOpacity(1);
+}
+
+fun show_restarting() {
+    ui_state = "restarting";
+    logo_sprite.SetOpacity(1);
+    spinner_sprite.SetOpacity(0);
+    eject_sprite.SetOpacity(0);
+    restart_sprite.SetOpacity(1);
+}
+
+fun refresh_callback() {
+    tick++;
+    if (ui_state == "busy") {
+        frame = Math.Int(tick / 2) % spinner_count;
+        spinner_sprite.SetImage(spinner_imgs[frame]);
+    }
+}
+Plymouth.SetRefreshFunction(refresh_callback);
+
+fun handle_message(text) {
+    if (!text) return;
+    if (text == "NIDOOS_EJECT_PROMPT" || text.SubString(0, 13) == "Please remove") {
+        show_eject_card();
+    } else if (text == "NIDOOS_RESTARTING") {
+        show_restarting();
+    }
+}
+Plymouth.SetDisplayMessageFunction(handle_message);
+Plymouth.SetMessageFunction(handle_message);
+
+fun hide_message_callback(text) {
+    // Keep eject/restarting GUI stable until explicit transition or quit
+}
+Plymouth.SetHideMessageFunction(hide_message_callback);
+
+fun display_normal_callback() {
+    if (ui_state != "eject" && ui_state != "restarting") {
+        show_busy();
+    }
+}
+Plymouth.SetDisplayNormalFunction(display_normal_callback);
+
+fun quit_callback() {
+    logo_sprite.SetOpacity(0);
+    spinner_sprite.SetOpacity(0);
+    eject_sprite.SetOpacity(0);
+    restart_sprite.SetOpacity(0);
+}
+Plymouth.SetQuitFunction(quit_callback);

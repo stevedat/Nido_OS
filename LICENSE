@@ -1,0 +1,54 @@
+NidoOS & NidoHub — Distribution & Software License (Dual-Layer)
+
+Copyright (c) 2026 NIDO HOLDINGS NEXT GENERATION COMPANY LIMITED ("Nido Holdings").
+All Rights Reserved for First-Party Proprietary Components.
+
+NidoOS is a free-to-use desktop Linux distribution built on Ubuntu LTS packages.
+To keep the operating system build pipeline transparent and auditable while
+protecting Nido Holdings' first-party application binaries, this repository
+and the NidoOS distribution are governed by the following clear two-layer terms:
+
+1. Free End-User Distribution & Usage Grant (NidoOS Desktop EULA)
+   Nido Holdings grants individuals, educational institutions, reviewers, and
+   organizations worldwide a free, non-exclusive, perpetual, royalty-free
+   license to download, verify, boot (Live USB, virtual machine, or bare metal),
+   install, use, and receive official APT updates for NidoOS ISO images on
+   supported desktop and workstation systems.
+
+2. Open-Source OS Build Recipes & System Configuration (Apache License 2.0)
+   The operating system remastering pipeline, ISO build scripts, bootloader and
+   Live Casper tooling, release manifest utilities, and public documentation
+   under `iso-builder/` (see `iso-builder/LICENSE`) are licensed under the
+   Apache License, Version 2.0. You may inspect, study, modify, and reproduce
+   NidoOS ISO builds in accordance with Apache-2.0.
+
+3. First-Party Proprietary Components (Proprietary — All Rights Reserved)
+   First-party Nido Holdings applications and compiled runtimes — including
+   NidoHub, NidoAI Gateway, NidoAgent CLI, NidoFleet, NidoOffice, NidoBox,
+   NidoCut, PA4 Knowledge Base engine, and first-party brand artwork — remain
+   the Proprietary property of Nido Holdings (All Rights Reserved).
+   These components are provided free of charge for end-user execution on
+   NidoOS, and may not be reverse engineered, decompiled, disassembled,
+   resold, sublicensed, or redistributed standalone outside NidoOS without
+   prior written authorization from Nido Holdings, except to the minimal
+   extent expressly permitted by applicable law.
+
+4. Third-Party Open-Source Components & Copyleft Compliance
+   NidoOS aggregates independent third-party open-source packages (including
+   Ubuntu base packages, Linux kernel, GNOME desktop, VieLotus-IM under
+   GPL-3.0, Geary under LGPL-2.1-or-later, Hylki under AGPL-3.0-or-later,
+   Himalaya CLI under MIT, Bibata Modern Classic Cursor under GPL-3.0, and
+   Be Vietnam Pro / Noto Sans fonts under SIL OFL 1.1) solely as separate
+   packages as documented in THIRD_PARTY_PROVENANCE.md. Each third-party
+   component remains governed solely by its own original license, with full
+   upstream source links and verification provenance provided in
+   THIRD_PARTY_PROVENANCE.md. No third-party copyleft license applies to
+   Nido Holdings' separate proprietary applications.
+
+5. No Warranty
+   THE SOFTWARE AND DISTRIBUTION ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+   KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+   MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT.
+
+Official Website: https://nidoos.nido-holdings.com
+Licensing & Source Inquiries: contact@nido-holdings.com

@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=NidoOS Live
+Description=NidoOS Live ISO graphical boot, shutdown, and clean remove-medium prompt
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/nidoos-live
+ScriptFile=/usr/share/plymouth/themes/nidoos-live/nidoos-live.script

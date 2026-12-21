@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Hook 0200: Ensure Node.js >= 22.6, wire NidoAI Gateway + NidoAgent CLI, and verify MCP preset catalog in rootfs
+set -euo pipefail
+export DEBIAN_FRONTEND=noninteractive
+
+# When Stage 2 SEA binary is present (nidoai-sea embeds Node 22 + V8 code cache),
+# skip the 60-100 MB NodeSource install entirely — the SEA handles serve/agent/cli.
+if [ -x /usr/libexec/nidoai/nidoai-sea ]; then
+  echo "[Ubuntu-Nido] Stage 2 SEA binary present — skipping system Node.js install."
+else
+  NEED_NODE_INSTALL=0
+  if ! command -v node >/dev/null 2>&1; then
+    NEED_NODE_INSTALL=1
+  else
+    NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)"
+    if [ "$NODE_MAJOR" -lt 22 ]; then
+      NEED_NODE_INSTALL=1
+    fi
+  fi
+
+  if [ "$NEED_NODE_INSTALL" -eq 1 ]; then
+    echo "[Ubuntu-Nido] Installing Node.js 22 LTS from NodeSource..."
+    curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
+    apt-get install -y --no-install-recommends nodejs
+  fi
+fi
+
+rm -f /etc/systemd/user/default.target.wants/nidoai-gateway.service
+if [ -f /usr/lib/systemd/user/nidoai-gateway.socket ]; then
+  mkdir -p /etc/systemd/user/sockets.target.wants
+  ln -sf /usr/lib/systemd/user/nidoai-gateway.socket \
+    /etc/systemd/user/sockets.target.wants/nidoai-gateway.socket
+fi
+
+nidoagent --version
+# Verify MCP preset catalog shipped correctly by nidoagent-cli package
+if [ ! -f /usr/share/nidoagent-cli/mcp-presets-catalog.json ]; then
+  echo "[NidoOS] ERROR: mcp-presets-catalog.json missing (or entries lack pinned npmVersion/npmIntegrity) — nidoagent-cli package may be incomplete" >&2
+  exit 1
+fi
+python3 -c "import json,sys; d=json.load(open('/usr/share/nidoagent-cli/mcp-presets-catalog.json')); n=len(d['presets']); sys.exit(0 if n>=4 else 1)" \
+  || { echo "[NidoOS] ERROR: mcp-presets-catalog.json malformed or has <4 presets" >&2; exit 1; }
+echo "[Ubuntu-Nido] NidoAI stack hook completed (MCP preset catalog: OK)."

@@ -1,0 +1,27 @@
+# Generated assets, downloaded packages & ISO build workspaces
+packages/
+iso-builder/work/
+iso-builder/checksums/
+iso-builder/*.iso
+iso-builder/*.manifest
+iso-builder/config/includes.chroot/*
+!iso-builder/config/includes.chroot/.gitkeep
+
+# Binaries, archives & secrets (never commit)
+*.deb
+*.iso
+*.img
+*.tar.gz
+*.zip
+*.pem
+*.key
+*.p12
+.env
+.env.*
+
+# Python & OS noise
+__pycache__/
+*.pyc
+*.pyo
+.DS_Store
+Thumbs.db

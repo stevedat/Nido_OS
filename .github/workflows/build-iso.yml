@@ -1,0 +1,546 @@
+name: Build NidoOS ISO
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      ubuntu_version:
+        description: "Base Ubuntu LTS version"
+        required: true
+        default: "26.04"
+        type: choice
+        options:
+          - "26.04"
+          - "24.04"
+      arch:
+        description: "Target architecture"
+        required: true
+        default: "both"
+        type: choice
+        options:
+          - "amd64"
+          - "arm64"
+          - "both"
+      apt_base_url:
+        description: "Signed NidoOS APT repository URL"
+        required: false
+        default: "https://apt.nido-holdings.com"
+        type: string
+      upload_staging:
+        description: "Upload verified ISO(s) to immutable staging/run-<id>-<sha>/ prefix on S3 CDN (never touches latest/)"
+        required: false
+        default: false
+        type: boolean
+      require_signed_manifests:
+        description: "Fail-closed unless 9/9 core ISO manifests carry valid GPG .sha256.asc signatures"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-iso-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.set-matrix.outputs.matrix }}
+      arch_mode: ${{ steps.set-matrix.outputs.arch_mode }}
+      short_sha: ${{ steps.set-matrix.outputs.short_sha }}
+      immutable_prefix: ${{ steps.set-matrix.outputs.immutable_prefix }}
+      release_id: ${{ steps.set-matrix.outputs.release_id }}
+      nido_version: ${{ steps.set-matrix.outputs.nido_version }}
+      ubuntu_version: ${{ steps.set-matrix.outputs.ubuntu_version }}
+      ubuntu_codename: ${{ steps.set-matrix.outputs.ubuntu_codename }}
+      apt_base_url: ${{ steps.set-matrix.outputs.apt_base_url }}
+      require_signed_manifests: ${{ steps.set-matrix.outputs.require_signed_manifests }}
+    steps:
+      - id: set-matrix
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_ARCH: ${{ inputs.arch || 'both' }}
+          INPUT_UBUNTU: ${{ inputs.ubuntu_version || '26.04' }}
+          INPUT_APT_BASE: ${{ inputs.apt_base_url || 'https://apt.nido-holdings.com' }}
+          INPUT_REQUIRE_SIGNED: ${{ inputs.require_signed_manifests || true }}
+        run: |
+          if [ "$EVENT_NAME" != "workflow_dispatch" ]; then
+            ARCH_MODE="both"
+            UBUNTU_VER="26.04"
+            APT_BASE="https://apt.nido-holdings.com"
+          else
+            ARCH_MODE="$INPUT_ARCH"
+            UBUNTU_VER="$INPUT_UBUNTU"
+            APT_BASE="$INPUT_APT_BASE"
+          fi
+          if [ "$UBUNTU_VER" = "24.04" ]; then
+            CODENAME="noble"
+          else
+            CODENAME="resolute"
+          fi
+          if [ "$ARCH_MODE" = "both" ]; then
+            MATRIX='{"include":[{"arch":"amd64","runner":"ubuntu-24.04"},{"arch":"arm64","runner":"ubuntu-24.04-arm"}]}'
+          elif [ "$ARCH_MODE" = "arm64" ]; then
+            MATRIX='{"include":[{"arch":"arm64","runner":"ubuntu-24.04-arm"}]}'
+          else
+            MATRIX='{"include":[{"arch":"amd64","runner":"ubuntu-24.04"}]}'
+          fi
+          SHORT_SHA="${GITHUB_SHA:0:7}"
+          NIDO_VER="${GITHUB_REF_NAME#v}"
+          if [[ ! "$NIDO_VER" =~ ^[0-9]+\.[0-9]+ ]]; then
+            NIDO_VER="0.2.1"
+          fi
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            IMMUTABLE_PREFIX="releases/${GITHUB_REF_NAME}"
+            RELEASE_ID="${GITHUB_REF_NAME}"
+            REQUIRE_SIGNED="true"
+          else
+            IMMUTABLE_PREFIX="staging/run-${GITHUB_RUN_ID}-${SHORT_SHA}"
+            RELEASE_ID="run-${GITHUB_RUN_ID}-${SHORT_SHA}"
+            if [ "$INPUT_REQUIRE_SIGNED" = "true" ]; then
+              REQUIRE_SIGNED="true"
+            else
+              REQUIRE_SIGNED="false"
+            fi
+          fi
+          {
+            echo "matrix=$MATRIX"
+            echo "arch_mode=$ARCH_MODE"
+            echo "short_sha=$SHORT_SHA"
+            echo "immutable_prefix=$IMMUTABLE_PREFIX"
+            echo "release_id=$RELEASE_ID"
+            echo "nido_version=$NIDO_VER"
+            echo "ubuntu_version=$UBUNTU_VER"
+            echo "ubuntu_codename=$CODENAME"
+            echo "apt_base_url=$APT_BASE"
+            echo "require_signed_manifests=$REQUIRE_SIGNED"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: prepare
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    env:
+      TARGET_ARCH: ${{ matrix.arch }}
+      UBUNTU_VERSION: ${{ needs.prepare.outputs.ubuntu_version }}
+      UBUNTU_CODENAME: ${{ needs.prepare.outputs.ubuntu_codename }}
+      APT_BASE_URL: ${{ needs.prepare.outputs.apt_base_url }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet &
+          sudo rm -rf /usr/local/lib/android &
+          sudo rm -rf /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL &
+          wait
+          docker image prune -af || true
+          sudo apt-get clean
+          df -h /
+
+      - name: Install ISO build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y squashfs-tools xorriso rsync wget curl dpkg-dev python3 p7zip-full zstd rclone \
+            clang cmake file gcc make jq libgtk-3-dev libibus-1.0-dev libglib2.0-dev ninja-build pkg-config unzip zip gnupg gpgv
+          if [ "${TARGET_ARCH}" = "amd64" ]; then
+            sudo apt-get install -y isolinux syslinux-utils grub-pc-bin qemu-system-x86
+          else
+            sudo apt-get install -y qemu-system-arm
+          fi
+
+      - name: Cache Flutter SDK (3.38.10) for Vietnamese Live Installer
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/nido-flutter-3.38.10
+          key: nido-flutter-3.38.10-${{ matrix.arch }}
+
+      - name: Cache compiled 100% Vietnamese Live Installer bundle
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: iso-builder/work/installer-vi-bundle
+          key: nido-installer-vi-${{ matrix.arch }}-${{ hashFiles('iso-builder/config/installer-l10n/*.arb', 'scripts/build_installer_vi.sh') }}
+
+      - name: Build 100% Vietnamese Live Installer bundle (ubuntu-desktop-bootstrap)
+        run: |
+          bash scripts/build_installer_vi.sh --arch "${TARGET_ARCH}" --out-dir iso-builder/work/installer-vi-bundle
+
+      - name: Generate branding assets & fetch GPG-verified NidoOS packages from APT
+        env:
+          REQUIRE_SIGNED: ${{ needs.prepare.outputs.require_signed_manifests }}
+        run: |
+          set -euo pipefail
+          python3 branding/generate-assets.py
+          EXTRA_FLAGS=()
+          if [ "$REQUIRE_SIGNED" = "true" ]; then
+            EXTRA_FLAGS+=(--require-signed-manifests)
+          fi
+          python3 scripts/fetch_signed_apt_packages.py \
+            --apt-base "${APT_BASE_URL}" \
+            --suite "${UBUNTU_CODENAME}" \
+            --arch "${TARGET_ARCH}" \
+            --keyring keyrings/ubuntu-nido.asc \
+            --dist-dir packages/dist \
+            --native-dir packages/dist/native \
+            --vendor-dir packages/vendor \
+            "${EXTRA_FLAGS[@]}"
+
+      - name: Build NidoOS ISO
+        run: |
+          cd iso-builder
+          NIDO_VERSION="${{ needs.prepare.outputs.nido_version }}"
+          export NIDO_INSTALLER_VI_DIR="${GITHUB_WORKSPACE}/iso-builder/work/installer-vi-bundle"
+          export NIDO_SKIP_PACKAGE_BUILD=1
+          if [[ "${GITHUB_REF}" == refs/tags/v* || "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            sudo -E NIDO_VERSION="$NIDO_VERSION" NIDO_SKIP_PACKAGE_BUILD=1 ./build.sh --release
+          else
+            sudo -E NIDO_VERSION="$NIDO_VERSION" NIDO_SKIP_PACKAGE_BUILD=1 ./build.sh
+          fi
+
+      - name: Verify ISO Live Boot in QEMU
+        env:
+          REQUIRE_SIGNED: ${{ needs.prepare.outputs.require_signed_manifests }}
+        run: |
+          set -eEuo pipefail
+          trap 'echo "ERROR: Verify ISO step failed at line ${LINENO}: ${BASH_COMMAND}" >&2' ERR
+          ISO_PATH="iso-builder/NidoOS-desktop-${{ matrix.arch }}.iso"
+          TMP_BOOT="$(mktemp -d)"
+          MNT_DIR="$TMP_BOOT/mnt"
+          BOOT_LOG="$TMP_BOOT/boot.log"
+          QEMU_PID=""
+          cleanup_qemu() {
+            if [ -n "$QEMU_PID" ] && kill -0 "$QEMU_PID" 2>/dev/null; then
+              kill -9 "$QEMU_PID" 2>/dev/null || true
+            fi
+            sudo umount "$MNT_DIR" 2>/dev/null || true
+            rm -rf "$TMP_BOOT"
+          }
+          trap cleanup_qemu EXIT
+
+          mkdir -p "$MNT_DIR"
+          sudo mount -o loop,ro "$ISO_PATH" "$MNT_DIR"
+
+          grep -q "NidoOS" "$MNT_DIR/boot/grub/grub.cfg"
+          for req in \
+            casper/vmlinuz \
+            casper/initrd \
+            casper/minimal.squashfs \
+            casper/minimal.standard.squashfs \
+            casper/minimal.standard.live.squashfs \
+            casper/install-sources.yaml \
+            .disk/info \
+            .disk/casper-uuid-generic; do
+            test -s "$MNT_DIR/$req" || { echo "ERROR: Missing or empty $req in ISO" >&2; exit 1; }
+          done
+          (cd "$MNT_DIR" && md5sum -c --quiet md5sum.txt)
+          grep -q "locale_support: locale-only" "$MNT_DIR/casper/install-sources.yaml"
+          if grep -q "preinstalled_langs:" "$MNT_DIR/casper/install-sources.yaml"; then
+            echo "ERROR: preinstalled_langs must not appear in flattened install-sources.yaml" >&2
+            exit 1
+          fi
+          unsquashfs -ls "$MNT_DIR/casper/minimal.squashfs" usr/bin/cloud-init 2>/dev/null | grep -q "usr/bin/cloud-init"
+          if [ "${TARGET_ARCH}" = "amd64" ]; then
+            unsquashfs -ls "$MNT_DIR/casper/minimal.squashfs" lib/modules usr/lib/modules 2>/dev/null \
+              | grep -q "kernel/drivers/net/wireless/nido-wl/wl\.ko"
+          fi
+
+          SQ_EXTRACT="$TMP_BOOT/sq-mf"
+          mkdir -p "$SQ_EXTRACT"
+          unsquashfs -no-progress -f -d "$SQ_EXTRACT" "$MNT_DIR/casper/minimal.squashfs" \
+            usr/share/nido-security/manifests \
+            etc/apt/keyrings/ubuntu-nido.asc
+          KEYRING_GPG="$TMP_BOOT/ubuntu-nido.gpg"
+          mkdir -m 700 "$TMP_BOOT/gnupg"
+          GNUPGHOME="$TMP_BOOT/gnupg" gpg --batch --no-tty --dearmor < "$SQ_EXTRACT/etc/apt/keyrings/ubuntu-nido.asc" > "$KEYRING_GPG"
+          CORE_MF_PKGS=(
+            nido-browser-companion
+            nido-desktop
+            nido-desktop-settings
+            nido-hub
+            nido-ime-bridge
+            nidoagent-cli
+            nidoai-gateway
+            nidooffice-cli
+            nidooffice-desktop
+          )
+          SIGNED_MF_COUNT=0
+          for _pkg in "${CORE_MF_PKGS[@]}"; do
+            _mf="$SQ_EXTRACT/usr/share/nido-security/manifests/${_pkg}.sha256"
+            test -s "$_mf"
+            if [ -s "${_mf}.asc" ]; then
+              gpgv --keyring "$KEYRING_GPG" "${_mf}.asc" "$_mf" >/dev/null 2>&1
+              SIGNED_MF_COUNT=$((SIGNED_MF_COUNT + 1))
+            elif [ "$REQUIRE_SIGNED" = "true" ]; then
+              echo "ERROR: Missing required GPG signature ${_pkg}.sha256.asc" >&2
+              exit 1
+            fi
+          done
+          echo "Verified minimal.squashfs core integrity manifests: ${#CORE_MF_PKGS[@]}/9 present, ${SIGNED_MF_COUNT}/9 GPG-signed."
+
+          cp "$MNT_DIR/casper/vmlinuz" "$TMP_BOOT/vmlinuz"
+          cp "$MNT_DIR/casper/initrd" "$TMP_BOOT/initrd"
+          chmod 644 "$TMP_BOOT/vmlinuz" "$TMP_BOOT/initrd"
+          sudo umount "$MNT_DIR"
+
+          if [ "${TARGET_ARCH}" = "arm64" ]; then
+            python3 - "$TMP_BOOT/vmlinuz" <<'PY'
+          import gzip, struct, subprocess, sys
+          from pathlib import Path
+          p = Path(sys.argv[1])
+          data = p.read_bytes()
+          if data[:2] == b"MZ" and data[4:8] != b"zimg" and data[0x38:0x3c] != b"ARM\x64":
+              pe_off = struct.unpack_from("<I", data, 0x3c)[0]
+              if data[pe_off:pe_off+4] == b"PE\x00\x00":
+                  num_sec = struct.unpack_from("<H", data, pe_off + 6)[0]
+                  opt_sz = struct.unpack_from("<H", data, pe_off + 20)[0]
+                  sec_off = pe_off + 24 + opt_sz
+                  for i in range(num_sec):
+                      s = data[sec_off + i*40 : sec_off + (i+1)*40]
+                      if s[:8].rstrip(b"\x00") == b".linux":
+                          _, _, rsz, rptr = struct.unpack_from("<IIII", s, 8)
+                          data = data[rptr : rptr + rsz]
+                          break
+          if data[:2] == b"MZ" and data[4:8] == b"zimg":
+              off, sz = struct.unpack_from("<II", data, 8)
+              comp = data[24:28].rstrip(b"\x00").decode("ascii", "replace")
+              payload = data[off : off + sz]
+              if comp == "zstd":
+                  data = subprocess.check_output(["zstd", "-dc"], input=payload)
+              elif comp == "gzip":
+                  data = gzip.decompress(payload)
+              elif comp in ("xzkern", "xz"):
+                  data = subprocess.check_output(["xz", "-dc"], input=payload)
+              elif comp == "lz4":
+                  data = subprocess.check_output(["lz4", "-dc"], input=payload)
+              p.unlink()
+              p.write_bytes(data)
+          PY
+          fi
+
+          if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
+            ACCEL_ARGS=(-accel kvm -cpu host)
+          elif [ "${TARGET_ARCH}" = "arm64" ]; then
+            ACCEL_ARGS=(-accel tcg -cpu max,pauth-impdef=on)
+          else
+            ACCEL_ARGS=(-accel tcg -cpu max)
+          fi
+
+          : > "$BOOT_LOG"
+          if [ "${TARGET_ARCH}" = "amd64" ]; then
+            qemu-system-x86_64 \
+              -machine q35 "${ACCEL_ARGS[@]}" \
+              -m 2560 -smp 4 -display none -monitor none \
+              -serial "file:${BOOT_LOG}" \
+              -cdrom "$ISO_PATH" \
+              -kernel "$TMP_BOOT/vmlinuz" \
+              -initrd "$TMP_BOOT/initrd" \
+              -append "console=ttyS0,115200 locale=vi_VN.UTF-8 systemd.unit=multi-user.target noplymouth nosplash" &
+          else
+            qemu-system-aarch64 \
+              -machine virt "${ACCEL_ARGS[@]}" \
+              -m 2560 -smp 4 -display none -monitor none \
+              -serial "file:${BOOT_LOG}" \
+              -drive "if=none,id=cd,file=${ISO_PATH},media=cdrom,readonly=on" \
+              -device virtio-scsi-pci,id=scsi0 \
+              -device scsi-cd,bus=scsi0.0,drive=cd \
+              -kernel "$TMP_BOOT/vmlinuz" \
+              -initrd "$TMP_BOOT/initrd" \
+              -append "console=ttyAMA0,115200 locale=vi_VN.UTF-8 systemd.unit=multi-user.target noplymouth nosplash" &
+          fi
+          QEMU_PID=$!
+
+          DEADLINE=$((SECONDS + 420))
+          BOOTED=0
+          while [ "$SECONDS" -lt "$DEADLINE" ]; do
+            if grep -qE "(File system layers are missing|Unable to find a medium|overlay mount failed|Kernel panic|Failed to start initrd-switch-root|Failed to start .*snapd\.seeded\.service|Entering emergency mode|\(initramfs\))" "$BOOT_LOG" 2>/dev/null; then
+              echo "ERROR: Live boot failure detected in QEMU serial log:" >&2
+              tail -n 80 "$BOOT_LOG" >&2
+              exit 1
+            fi
+            if grep -iEq "(Reached target .*Multi-User System|login:)" "$BOOT_LOG" 2>/dev/null; then
+              BOOTED=1
+              break
+            fi
+            if ! kill -0 "$QEMU_PID" 2>/dev/null; then
+              echo "ERROR: QEMU exited unexpectedly:" >&2
+              tail -n 80 "$BOOT_LOG" >&2
+              exit 1
+            fi
+            sleep 2
+          done
+          [ "$BOOTED" -eq 1 ] || { echo "ERROR: Timed out waiting for QEMU live boot" >&2; tail -n 80 "$BOOT_LOG" >&2; exit 1; }
+          kill "$QEMU_PID" 2>/dev/null || true
+          QEMU_PID=""
+          echo "QEMU live boot verification succeeded for ${{ matrix.arch }}."
+
+      - name: Record ISO checksum & metadata
+        run: |
+          ISO_PATH="iso-builder/NidoOS-desktop-${{ matrix.arch }}.iso"
+          MF_SRC="iso-builder/NidoOS-desktop-${{ matrix.arch }}.manifest"
+          ISO_SIZE="$(du -h "$ISO_PATH" | cut -f1)"
+          ISO_BYTES="$(stat -c%s "$ISO_PATH")"
+          ISO_SHA="$(sha256sum "$ISO_PATH" | cut -d' ' -f1)"
+          mkdir -p iso-builder/checksums
+          printf '%s  NidoOS-desktop-%s.iso\n' "$ISO_SHA" "${{ matrix.arch }}" > "iso-builder/checksums/NidoOS-desktop-${{ matrix.arch }}.sha256"
+          MF_SHA=""
+          MF_COUNT="0"
+          if [ -s "$MF_SRC" ]; then
+            cp "$MF_SRC" "iso-builder/checksums/NidoOS-desktop-${{ matrix.arch }}.manifest"
+            MF_SHA="$(sha256sum "$MF_SRC" | cut -d' ' -f1)"
+            MF_COUNT="$(wc -l < "$MF_SRC" | tr -d ' ')"
+          fi
+          python3 - "${{ matrix.arch }}" "$ISO_SHA" "$ISO_BYTES" "iso-builder/checksums/NidoOS-desktop-${{ matrix.arch }}.json" "$MF_SHA" "$MF_COUNT" <<'PY'
+          import json, sys
+          from pathlib import Path
+          arch, sha, size_bytes, out_path, mf_sha, mf_count = (
+              sys.argv[1], sys.argv[2], int(sys.argv[3]), Path(sys.argv[4]), sys.argv[5], int(sys.argv[6])
+          )
+          payload = {
+              "arch": arch,
+              "filename": f"NidoOS-desktop-{arch}.iso",
+              "sha256": sha,
+              "size_bytes": size_bytes,
+          }
+          if mf_sha:
+              payload["package_manifest_filename"] = f"NidoOS-desktop-{arch}.manifest"
+              payload["package_manifest_sha256"] = mf_sha
+              if mf_count > 0:
+                  payload["package_count"] = mf_count
+          out_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+          PY
+          {
+            echo "### NidoOS ISO (${{ matrix.arch }})"
+            echo "- File: \`NidoOS-desktop-${{ matrix.arch }}.iso\`"
+            echo "- Size: \`${ISO_SIZE}\` (${ISO_BYTES} bytes)"
+            echo "- SHA256: \`${ISO_SHA}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload ISO to immutable CDN prefix (optional when CDN secrets are configured)
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.upload_staging)
+        env:
+          IMMUTABLE_PREFIX: ${{ needs.prepare.outputs.immutable_prefix }}
+          CDN_BUCKET: ${{ vars.CDN_BUCKET || 'nidoos-releases' }}
+          CDN_PUBLIC_URL: ${{ vars.CDN_PUBLIC_URL }}
+          RCLONE_CONFIG_CDN_TYPE: s3
+          RCLONE_CONFIG_CDN_PROVIDER: Other
+          RCLONE_CONFIG_CDN_REGION: auto
+          RCLONE_CONFIG_CDN_ENDPOINT: ${{ secrets.CDN_S3_ENDPOINT }}
+          RCLONE_CONFIG_CDN_ACCESS_KEY_ID: ${{ secrets.CDN_ACCESS_KEY_ID }}
+          RCLONE_CONFIG_CDN_SECRET_ACCESS_KEY: ${{ secrets.CDN_SECRET_ACCESS_KEY }}
+          RCLONE_CONFIG_CDN_ACL: private
+          RCLONE_CONFIG_CDN_NO_CHECK_BUCKET: "true"
+        run: |
+          set -euo pipefail
+          if [ -z "${RCLONE_CONFIG_CDN_ACCESS_KEY_ID:-}" ] || [ -z "${RCLONE_CONFIG_CDN_SECRET_ACCESS_KEY:-}" ] || [ -z "${RCLONE_CONFIG_CDN_ENDPOINT:-}" ]; then
+            echo "CDN credentials not configured; skipping S3 CDN upload (ISO uploaded as GitHub artifact)."
+            exit 0
+          fi
+          ISO_NAME="NidoOS-desktop-${{ matrix.arch }}.iso"
+          ISO_PATH="iso-builder/${ISO_NAME}"
+          SHA_PATH="iso-builder/checksums/NidoOS-desktop-${{ matrix.arch }}.sha256"
+          rclone copyto "$ISO_PATH" "cdn:${CDN_BUCKET}/${IMMUTABLE_PREFIX}/${ISO_NAME}" \
+            --s3-chunk-size 64M --s3-upload-concurrency 8 --s3-no-check-bucket \
+            --header-upload "Content-Type: application/octet-stream" \
+            --header-upload "Content-Disposition: attachment; filename=\"${ISO_NAME}\"" \
+            --header-upload "Cache-Control: public, max-age=31536000, immutable"
+          rclone copyto "$SHA_PATH" "cdn:${CDN_BUCKET}/${IMMUTABLE_PREFIX}/NidoOS-desktop-${{ matrix.arch }}.sha256" \
+            --s3-no-check-bucket \
+            --header-upload "Content-Type: text/plain; charset=utf-8" \
+            --header-upload "Cache-Control: public, max-age=31536000, immutable"
+          MF_PATH="iso-builder/checksums/NidoOS-desktop-${{ matrix.arch }}.manifest"
+          if [ -s "$MF_PATH" ]; then
+            rclone copyto "$MF_PATH" "cdn:${CDN_BUCKET}/${IMMUTABLE_PREFIX}/NidoOS-desktop-${{ matrix.arch }}.manifest" \
+              --s3-no-check-bucket \
+              --header-upload "Content-Type: text/plain; charset=utf-8" \
+              --header-upload "Cache-Control: public, max-age=31536000, immutable"
+          fi
+
+      - name: Upload ISO checksum & metadata artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nidoos-sha256-${{ matrix.arch }}
+          path: iso-builder/checksums/NidoOS-desktop-${{ matrix.arch }}.*
+          retention-days: 7
+
+      - name: Upload ISO artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nidoos-iso-${{ matrix.arch }}
+          path: iso-builder/NidoOS-desktop-${{ matrix.arch }}.iso
+          compression-level: 0
+          retention-days: 7
+
+  finalize-candidate:
+    needs: [prepare, build]
+    if: needs.build.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      ARCH_MODE: ${{ needs.prepare.outputs.arch_mode }}
+      IMMUTABLE_PREFIX: ${{ needs.prepare.outputs.immutable_prefix }}
+      RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
+      NIDO_VERSION: ${{ needs.prepare.outputs.nido_version }}
+      UBUNTU_VERSION: ${{ needs.prepare.outputs.ubuntu_version }}
+      CDN_PUBLIC_URL: ${{ vars.CDN_PUBLIC_URL }}
+    steps:
+      - name: Checkout manifest tools
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/iso_release_manifest.py
+          sparse-checkout-cone-mode: false
+
+      - name: Download ISO checksums & metadata
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: nidoos-sha256-*
+          path: cdn-checksums
+          merge-multiple: true
+
+      - name: Build & verify release-manifest.json and SHA256SUMS.txt
+        run: |
+          set -euo pipefail
+          EXTRA_ARGS=()
+          if [ "${ARCH_MODE}" = "both" ]; then
+            EXTRA_ARGS+=(--require-dual-arch)
+          fi
+          python3 scripts/iso_release_manifest.py build-manifest \
+            --release-id "${RELEASE_ID}" \
+            --version "${NIDO_VERSION}" \
+            --ubuntu-version "${UBUNTU_VERSION}" \
+            --commit-sha "${GITHUB_SHA}" \
+            --run-id "${GITHUB_RUN_ID}" \
+            --prefix "${IMMUTABLE_PREFIX}" \
+            --public-base "${CDN_PUBLIC_URL:-}" \
+            --meta-dir cdn-checksums \
+            --out-manifest cdn-checksums/release-manifest.json \
+            --out-sums cdn-checksums/SHA256SUMS.txt \
+            "${EXTRA_ARGS[@]}"
+          python3 scripts/iso_release_manifest.py verify-sums \
+            --sums cdn-checksums/SHA256SUMS.txt \
+            --manifest cdn-checksums/release-manifest.json \
+            "${EXTRA_ARGS[@]}"
+
+      - name: Upload candidate manifest artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nidoos-release-manifest
+          path: |
+            cdn-checksums/SHA256SUMS.txt
+            cdn-checksums/release-manifest.json
+            cdn-checksums/NidoOS-desktop-*.manifest
+          retention-days: 7

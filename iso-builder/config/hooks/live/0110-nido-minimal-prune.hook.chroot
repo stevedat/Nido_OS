@@ -1,0 +1,582 @@
+#!/usr/bin/env bash
+# Hook 0110: Enforce Nido Minimal Desktop profile on Ubuntu LTS
+# Keeps Ubuntu core, GDM, GNOME Shell, Mutter, Nautilus, Settings, PipeWire,
+# NetworkManager, Polkit, Portals, BlueZ, CUPS, firmware, and snapd intact while
+# pruning preinstalled games and non-essential consumer apps.
+set -euo pipefail
+export DEBIAN_FRONTEND=noninteractive
+
+APT_LOCK_TIMEOUT="${APT_LOCK_TIMEOUT:-600}"
+APT_GET=(apt-get -o "DPkg::Lock::Timeout=${APT_LOCK_TIMEOUT}")
+
+# Also keep initramfs-tools-core / busybox-initramfs (auto-installed under Ubuntu 26.04 dracut)
+# because minimal.standard.live.squashfs ships casper, cryptsetup-initramfs & initramfs-tools
+# depending on them when kdump-tools is purged below.
+for core_meta in \
+  ubuntu-desktop-minimal \
+  ubuntu-minimal \
+  ubuntu-standard \
+  busybox-initramfs \
+  initramfs-tools-core \
+  initramfs-tools-bin \
+  klibc-utils \
+  cloud-init \
+  cloud-init-base \
+  nido-desktop \
+  nido-desktop-settings \
+  nido-hub \
+  nidoagent-cli \
+  nidoai-gateway \
+  nidooffice-cli \
+  nidooffice-desktop \
+  nidobox \
+  vielotus; do
+  if dpkg -s "$core_meta" >/dev/null 2>&1; then
+    apt-mark manual "$core_meta" >/dev/null 2>&1 || true
+  fi
+done
+
+PRUNE_PATTERNS=(
+  'aisleriot'
+  'gnome-mahjongg'
+  'gnome-mines'
+  'gnome-sudoku'
+  'quadrapassel'
+  'five-or-more'
+  'four-in-a-row'
+  'gnome-chess'
+  'gnome-klotski'
+  'gnome-nibbles'
+  'gnome-robots'
+  'gnome-tetravex'
+  'hitori'
+  'iagno'
+  'lightsoff'
+  'swell-foop'
+  'tali'
+  'transmission-gtk'
+  'transmission-common'
+  'rhythmbox'
+  'rhythmbox-data'
+  'rhythmbox-plugins'
+  'shotwell'
+  'shotwell-common'
+  'remmina'
+  'remmina-common'
+  'remmina-plugin-*'
+  'deja-dup'
+  'thunderbird'
+  # Reclaim 320 MiB - 4 GiB reserved crashkernel RAM on desktop installs
+  # (only a Recommends of ubuntu-desktop-minimal; apport/whoopsie are masked;
+  # QA/developers can opt back in anytime via: sudo apt install kdump-tools).
+  'kdump-tools'
+  # Pure telemetry, Ubuntu docs, and crash GUI packages
+  # (all Recommends-only of ubuntu-desktop-minimal; never add ubuntu-wallpapers
+  # since gnome-shell hard-Depends on it, never add whoopsie-preferences since
+  # gnome-control-center hard-Depends on it, and NEVER purge cloud-init or
+  # cloud-init-base because ubuntu-desktop-bootstrap/subiquity calls
+  # `cloud-init status --wait` at startup and uses cloud-init on first boot of
+  # the installed system to create the user account, locale, and timezone).
+  'ubuntu-report'
+  'ubuntu-insights'
+  'ubuntu-docs'
+  'whoopsie'
+  'apport-gtk'
+  'gnome-initial-setup'
+)
+
+if dpkg -s ptyxis >/dev/null 2>&1; then
+  apt-mark manual ptyxis >/dev/null 2>&1 || true
+  PRUNE_PATTERNS+=(
+    'gnome-terminal'
+    'gnome-terminal-data'
+    'nautilus-extension-gnome-terminal'
+    'xterm'
+  )
+fi
+
+mapfile -t PRUNE_PKGS < <(
+  dpkg-query -W -f='${db:Status-Abbrev}\t${Package}\n' "${PRUNE_PATTERNS[@]}" 2>/dev/null \
+    | awk '$1 ~ /^i/ { print $2 }' \
+    | sort -u || true
+)
+
+if [ "${#PRUNE_PKGS[@]}" -gt 0 ]; then
+  echo "[Ubuntu-Nido] Pruning non-minimal desktop apps (${#PRUNE_PKGS[@]}): ${PRUNE_PKGS[*]}"
+  _sim_purge="$("${APT_GET[@]}" -s purge "${PRUNE_PKGS[@]}" 2>&1 || true)"
+  if printf '%s\n' "$_sim_purge" | grep -Eq '^(Remv|Purg) (ubuntu-desktop-minimal|gnome-shell|gdm3|gnome-control-center|nautilus|cloud-init|cloud-init-base)\b'; then
+    echo "ERROR: Refusing unsafe prune that would remove core desktop/installer package(s):" >&2
+    printf '%s\n' "$_sim_purge" | grep -E '^(Remv|Purg) ' >&2 || true
+    exit 1
+  fi
+  unset _sim_purge
+  "${APT_GET[@]}" purge -y "${PRUNE_PKGS[@]}" || true
+  "${APT_GET[@]}" autoremove -y --purge || true
+fi
+
+rm -f \
+  /usr/share/applications/thunderbird*.desktop \
+  /var/lib/snapd/desktop/applications/thunderbird_*.desktop \
+  /var/lib/snapd/desktop/applications/snap-store_*.desktop \
+  /var/lib/snapd/desktop/applications/desktop-security-center_*.desktop \
+  /var/lib/snapd/desktop/applications/firefox_*.desktop \
+  /var/lib/snapd/desktop/applications/prompting-client_*.desktop \
+  /var/lib/snapd/desktop/applications/firmware-updater_*.desktop \
+  /var/lib/snapd/desktop/applications/mimeinfo.cache \
+  /usr/share/applications/transmission*.desktop \
+  /usr/share/applications/org.gnome.Rhythmbox3*.desktop \
+  /usr/share/applications/org.gnome.Shotwell*.desktop \
+  /usr/share/applications/org.remmina.Remmina*.desktop \
+  /usr/share/applications/org.gnome.DejaDup*.desktop \
+  /etc/xdg/autostart/org.gnome.DejaDup*.desktop \
+  /etc/xdg/autostart/ubuntu-report-on-upgrade.desktop
+
+if [ -f /var/lib/snapd/dbus-1/services/org.freedesktop.PackageKit.service ] \
+  && grep -qs "snap-store" /var/lib/snapd/dbus-1/services/org.freedesktop.PackageKit.service 2>/dev/null; then
+  rm -f /var/lib/snapd/dbus-1/services/org.freedesktop.PackageKit.service
+fi
+for _mf in /usr/share/applications/ubuntu-mimeapps.list /usr/share/applications/gnome-mimeapps.list /etc/xdg/ubuntu-mimeapps.list; do
+  if [ -f "$_mf" ]; then
+    sed -i -E \
+      -e "s/snap-store[^;]*\.desktop;?//g" \
+      -e "/^[^=[]+=$/d" \
+      "$_mf" || true
+  fi
+done
+if [ -d /var/lib/snapd/desktop/applications ] && command -v update-desktop-database >/dev/null 2>&1; then
+  update-desktop-database -q /var/lib/snapd/desktop/applications 2>/dev/null || true
+fi
+
+if dpkg -s ptyxis >/dev/null 2>&1; then
+  rm -f \
+    /usr/share/applications/org.gnome.Terminal.desktop \
+    /usr/share/applications/debian-xterm.desktop \
+    /usr/share/applications/debian-uxterm.desktop
+fi
+
+divert_and_disable_file() {
+  local dst="$1"
+  local div="$2"
+  local always="${3:-0}"
+  local existed=0
+  local cur=""
+  local err=""
+
+  if [ "$always" != "1" ] && [ ! -e "$dst" ] && [ ! -L "$dst" ]; then
+    return 0
+  fi
+  if ! command -v dpkg-divert >/dev/null 2>&1; then
+    echo "WARNING: [NidoOS] Preserved ${dst} because dpkg-divert is unavailable." >&2
+    return 1
+  fi
+  if [ -e "$dst" ] || [ -L "$dst" ]; then
+    existed=1
+  fi
+  cur="$(dpkg-divert --truename "$dst" 2>/dev/null || true)"
+  if [ -z "$cur" ]; then
+    echo "WARNING: [NidoOS] Preserved ${dst} because dpkg-divert --truename returned empty." >&2
+    return 1
+  fi
+  if [ "$cur" = "$dst" ]; then
+    mkdir -p "$(dirname "$div")"
+    if [ "$existed" -eq 1 ]; then
+      if ! err="$(dpkg-divert --local --rename --divert "$div" --add "$dst" 2>&1)"; then
+        echo "WARNING: [NidoOS] Preserved ${dst} because dpkg-divert failed: ${err}" >&2
+        return 1
+      fi
+    else
+      if ! err="$(dpkg-divert --local --no-rename --divert "$div" --add "$dst" 2>&1)"; then
+        echo "WARNING: [NidoOS] Preserved ${dst} because dpkg-divert failed: ${err}" >&2
+        return 1
+      fi
+    fi
+    cur="$(dpkg-divert --truename "$dst" 2>/dev/null || true)"
+  fi
+  if [ "$cur" != "$div" ]; then
+    echo "WARNING: [NidoOS] Preserved ${dst} due to conflicting dpkg-divert target (${cur:-<empty>} != ${div})." >&2
+    return 1
+  fi
+  if [ -e "$dst" ] || [ -L "$dst" ]; then
+    if [ -e "$cur" ] || [ -L "$cur" ]; then
+      rm -f "$dst"
+    else
+      echo "WARNING: [NidoOS] Refused to delete ${dst} because backup ${cur} is missing." >&2
+      return 1
+    fi
+  fi
+  return 0
+}
+
+# Hide "Ubuntu Desktop" & "Ubuntu Certified" panels in GNOME Settings permanently
+# via dpkg-divert so future gnome-control-center upgrades never re-expose them.
+for _ub_panel in \
+  /usr/share/applications/gnome-ubuntu-panel.desktop \
+  /usr/share/applications/gnome-ubuntu-certified-panel.desktop; do
+  divert_and_disable_file "$_ub_panel" "${_ub_panel}.nido-disabled" || true
+done
+unset _ub_panel
+
+# Hide stock Ubuntu/GNOME wallpaper catalogs cleanly via dpkg-divert so Settings
+# only shows NidoOS wallpapers (gnome-shell hard-Depends on ubuntu-wallpapers).
+mkdir -p /var/lib/ubuntu-nido/disabled
+if [ -d /usr/share/gnome-background-properties ]; then
+  for _bg_xml in /usr/share/gnome-background-properties/*.xml; do
+    [ -e "$_bg_xml" ] || [ -L "$_bg_xml" ] || continue
+    _bg_base="$(basename "$_bg_xml")"
+    [ "$_bg_base" = "nidoos-wallpapers.xml" ] && continue
+    _bg_div="/var/lib/ubuntu-nido/disabled/bg-${_bg_base}"
+    divert_and_disable_file "$_bg_xml" "$_bg_div" || true
+  done
+  unset _bg_xml _bg_base _bg_div
+fi
+
+# Silence Ubuntu-branded SSH/TTY MOTD promo & upgrade nag scripts
+for _motd_script in \
+  /etc/update-motd.d/10-help-text \
+  /etc/update-motd.d/50-motd-news \
+  /etc/update-motd.d/91-contract-ua-esm-status \
+  /etc/update-motd.d/91-release-upgrade \
+  /etc/update-motd.d/95-hwe-eol; do
+  if [ -f "$_motd_script" ]; then
+    chmod -x "$_motd_script" >/dev/null 2>&1 || true
+  fi
+done
+unset _motd_script
+
+# Disable Ubuntu Pro, Ubuntu Insights, Ubuntu Report, Whoopsie, Apport,
+# gnome-initial-setup (clashes with NidoHub onboarding), and update-notifier popups
+# (preserves ubuntu-desktop-minimal, unattended-upgrades security updates, and fwupd).
+for divert_path in \
+  /usr/share/dbus-1/system-services/com.ubuntu.WhoopsiePreferences.service \
+  /usr/share/dbus-1/system-services/com.canonical.UbuntuAdvantage.service \
+  /usr/share/dbus-1/system-services/org.freedesktop.PackageKit.service; do
+  divert_and_disable_file "$divert_path" "${divert_path}.nido-disabled" || true
+done
+
+# Divert unwanted XDG autostart entries OUTSIDE /etc/xdg/autostart/ so
+# systemd-xdg-autostart-generator never parses *.nido-disabled backups as services.
+mkdir -p /var/lib/ubuntu-nido/disabled
+for _auto_base in \
+  gnome-initial-setup-first-login.desktop \
+  gnome-initial-setup-copy-worker.desktop \
+  update-notifier.desktop \
+  ubuntu-advantage-notification.desktop \
+  localsearch-3.desktop \
+  org.gnome.Evolution-alarm-notify.desktop \
+  snap-userd-autostart.desktop; do
+  _auto_dst="/etc/xdg/autostart/${_auto_base}"
+  if command -v dpkg-divert >/dev/null 2>&1; then
+    _auto_cur="$(dpkg-divert --truename "$_auto_dst" 2>/dev/null || true)"
+    if [ "$_auto_cur" = "${_auto_dst}.nido-disabled" ]; then
+      if dpkg-divert --local --rename --remove "$_auto_dst" >/dev/null 2>&1; then
+        rm -f "${_auto_dst}.nido-disabled"
+      fi
+    fi
+  fi
+  divert_and_disable_file "$_auto_dst" "/var/lib/ubuntu-nido/disabled/autostart-${_auto_base}" || true
+done
+unset _auto_base _auto_dst _auto_cur
+
+# Divert 20packagekit outside /etc/apt/apt.conf.d/ to prevent APT invalid-extension Notice warnings
+mkdir -p /var/lib/ubuntu-nido/disabled
+if command -v dpkg-divert >/dev/null 2>&1; then
+  _pk_cur="$(dpkg-divert --truename /etc/apt/apt.conf.d/20packagekit 2>/dev/null || true)"
+  if [ "$_pk_cur" = "/etc/apt/apt.conf.d/20packagekit.nido-disabled" ]; then
+    if dpkg-divert --local --rename --remove /etc/apt/apt.conf.d/20packagekit >/dev/null 2>&1; then
+      rm -f /etc/apt/apt.conf.d/20packagekit.nido-disabled
+    else
+      echo "WARNING: [NidoOS] Could not remove legacy 20packagekit diversion; keeping existing diversion intact." >&2
+    fi
+  fi
+  unset _pk_cur
+fi
+divert_and_disable_file /etc/apt/apt.conf.d/20packagekit /var/lib/ubuntu-nido/disabled/20packagekit 1 || true
+
+mkdir -p /etc/systemd/system /etc/systemd/user
+for sys_unit in \
+  ubuntu-advantage.service \
+  ubuntu-advantage-desktop-daemon.service \
+  ua-timer.timer \
+  ua-timer.service \
+  ua-reboot-cmds.service \
+  whoopsie.service \
+  whoopsie.path \
+  apport.service \
+  apport-autoreport.service \
+  apport-autoreport.path \
+  apport-autoreport.timer \
+  apt-news.service \
+  esm-cache.service \
+  motd-news.timer \
+  motd-news.service \
+  update-notifier-motd.timer \
+  update-notifier-motd.service \
+  update-notifier-download.timer \
+  update-notifier-download.service \
+  packagekit.service \
+  packagekit-offline-update.service \
+  NetworkManager-wait-online.service \
+  systemd-networkd-wait-online.service; do
+  ln -snf /dev/null "/etc/systemd/system/${sys_unit}"
+done
+
+for usr_unit in \
+  localsearch-3.service \
+  localsearch-control-3.service \
+  gnome-initial-setup-first-login.service \
+  gnome-initial-setup-upgrade-login.service \
+  gnome-initial-setup-copy-worker.service \
+  update-notifier-crash.path \
+  update-notifier-crash.service \
+  update-notifier-livepatch.path \
+  update-notifier-livepatch.service \
+  update-notifier-release.path \
+  update-notifier-release.service \
+  ubuntu-insights-collect.timer \
+  ubuntu-insights-upload.timer \
+  ubuntu-insights-collect.service \
+  ubuntu-insights-upload.service \
+  ubuntu-report.path \
+  ubuntu-report.service; do
+  ln -snf /dev/null "/etc/systemd/user/${usr_unit}"
+  rm -f \
+    "/etc/systemd/user/default.target.wants/${usr_unit}" \
+    "/etc/systemd/user/gnome-session.target.wants/${usr_unit}" \
+    "/etc/systemd/user/graphical-session.target.wants/${usr_unit}" \
+    "/etc/systemd/user/graphical-session-pre.target.wants/${usr_unit}" 2>/dev/null || true
+done
+
+if [ -f /etc/whoopsie ]; then
+  printf '[General]\nreport_crashes=false\nreport_metrics=false\n' > /etc/whoopsie
+fi
+if [ -f /etc/default/apport ]; then
+  sed -i 's/^enabled=.*/enabled=0/' /etc/default/apport || true
+fi
+
+# Configure compressed zram swap (zstd) + earlyoom for responsive desktop RAM headroom
+mkdir -p /etc/systemd
+cat > /etc/systemd/zram-generator.conf <<'ZRAM'
+[zram0]
+zram-size = min(ram / 2, 8192)
+compression-algorithm = zstd
+swap-priority = 100
+ZRAM
+if command -v systemctl >/dev/null 2>&1; then
+  systemctl enable earlyoom.service >/dev/null 2>&1 || true
+  if [ -f /usr/lib/systemd/system/fstrim.timer ] || [ -f /lib/systemd/system/fstrim.timer ]; then
+    systemctl enable fstrim.timer >/dev/null 2>&1 || true
+  fi
+fi
+
+# Prevent Ubuntu non-LTS release upgrade prompts (updates flow via NidoHub + unattended-upgrades)
+if [ -f /etc/update-manager/release-upgrades ]; then
+  if grep -q '^Prompt=' /etc/update-manager/release-upgrades; then
+    sed -i 's/^Prompt=.*/Prompt=never/' /etc/update-manager/release-upgrades || true
+  else
+    printf '\nPrompt=never\n' >> /etc/update-manager/release-upgrades
+  fi
+else
+  mkdir -p /etc/update-manager
+  printf '[DEFAULT]\nPrompt=never\n' > /etc/update-manager/release-upgrades
+fi
+
+# Replace legacy Thunderbird / Firefox Snap MIME associations with NidoOS defaults
+for sys_mf in /usr/share/applications/ubuntu-mimeapps.list /usr/share/applications/gnome-mimeapps.list; do
+  if [ -f "$sys_mf" ]; then
+    sed -i -E \
+      -e 's/thunderbird_thunderbird\.desktop/co.hyprlab.Hylki.desktop/g' \
+      -e 's/thunderbird\.desktop/co.hyprlab.Hylki.desktop/g' \
+      -e 's/firefox_firefox\.desktop/brave-browser.desktop/g' \
+      "$sys_mf" || true
+  fi
+done
+
+if command -v python3 >/dev/null 2>&1; then
+  python3 - <<'PYMIME' || true
+import os
+from pathlib import Path
+
+apps_dir = Path("/usr/share/applications")
+
+def first_installed(*candidates: str) -> str:
+    for cand in candidates:
+        if (apps_dir / cand).is_file():
+            return cand
+    return ""
+
+updates = {}
+
+image_desktop = first_installed("org.gnome.Loupe.desktop", "org.gnome.eog.desktop")
+if image_desktop:
+    for mime in (
+        "image/png",
+        "image/jpeg",
+        "image/jpg",
+        "image/webp",
+        "image/gif",
+        "image/bmp",
+        "image/tiff",
+        "image/svg+xml",
+        "image/avif",
+        "image/heic",
+        "image/heif",
+        "image/jxl",
+        "image/apng",
+    ):
+        updates[mime] = image_desktop
+
+media_desktop = first_installed("org.gnome.Showtime.desktop", "org.gnome.Totem.desktop")
+if media_desktop:
+    for mime in (
+        "audio/mpeg",
+        "audio/mp3",
+        "audio/mp4",
+        "audio/x-m4a",
+        "audio/aac",
+        "audio/ogg",
+        "audio/flac",
+        "audio/wav",
+        "audio/x-wav",
+        "audio/webm",
+        "video/mp4",
+        "video/webm",
+        "video/x-matroska",
+        "video/quicktime",
+        "video/x-msvideo",
+        "video/ogg",
+        "video/mpeg",
+        "video/x-flv",
+        "video/x-m4v",
+    ):
+        updates[mime] = media_desktop
+
+editor_desktop = first_installed("org.gnome.TextEditor.desktop", "org.gnome.gedit.desktop")
+if editor_desktop:
+    for mime in (
+        "text/plain",
+        "application/json",
+        "application/xml",
+        "text/xml",
+        "application/x-shellscript",
+        "text/x-shellscript",
+        "application/yaml",
+        "application/x-yaml",
+        "text/x-python",
+        "text/javascript",
+        "application/javascript",
+        "text/x-log",
+        "application/x-zerosize",
+    ):
+        updates[mime] = editor_desktop
+
+archive_desktop = first_installed("org.gnome.FileRoller.desktop")
+if archive_desktop:
+    for mime in (
+        "application/zip",
+        "application/x-zip-compressed",
+        "application/x-tar",
+        "application/gzip",
+        "application/x-compressed-tar",
+        "application/x-xz-compressed-tar",
+        "application/x-bzip-compressed-tar",
+        "application/x-zstd-compressed-tar",
+        "application/x-7z-compressed",
+        "application/vnd.rar",
+        "application/x-rar",
+    ):
+        updates[mime] = archive_desktop
+
+files_desktop = first_installed("org.gnome.Nautilus.desktop")
+if files_desktop:
+    updates["inode/directory"] = files_desktop
+
+if (apps_dir / "co.hyprlab.Hylki.desktop").is_file():
+    updates["x-scheme-handler/mailto"] = "co.hyprlab.Hylki.desktop"
+    updates["message/rfc822"] = "co.hyprlab.Hylki.desktop"
+
+browser_desktop = first_installed("brave-browser.desktop", "firefox.desktop")
+if browser_desktop:
+    for mime in (
+        "x-scheme-handler/http",
+        "x-scheme-handler/https",
+        "text/html",
+        "application/xhtml+xml",
+    ):
+        updates[mime] = browser_desktop
+
+if (apps_dir / "com.nidoholdings.NidoHub.desktop").is_file():
+    updates["x-scheme-handler/nidohub"] = "com.nidoholdings.NidoHub.desktop"
+    updates["x-scheme-handler/nidofleet"] = "com.nidoholdings.NidoHub.desktop"
+if (apps_dir / "nidooffice.desktop").is_file():
+    updates["x-scheme-handler/nidooffice"] = "nidooffice.desktop"
+if (apps_dir / "nido-box-uri.desktop").is_file():
+    updates["x-scheme-handler/nidobox"] = "nido-box-uri.desktop"
+
+if updates:
+    xdg_dir = Path("/etc/xdg")
+    xdg_dir.mkdir(parents=True, exist_ok=True)
+    for fname in ("mimeapps.list", "ubuntu-mimeapps.list", "gnome-mimeapps.list"):
+        target = xdg_dir / fname
+        lines = target.read_text(encoding="utf-8", errors="replace").splitlines() if target.is_file() else []
+        out = []
+        in_default = False
+        saw_default = False
+        written = set()
+        for line in lines:
+            stripped = line.strip()
+            if stripped.startswith("[") and stripped.endswith("]"):
+                if in_default:
+                    for k, v in updates.items():
+                        if k not in written:
+                            out.append(f"{k}={v}")
+                            written.add(k)
+                in_default = stripped == "[Default Applications]"
+                if in_default:
+                    saw_default = True
+                out.append(line)
+                continue
+            if in_default and "=" in line and not stripped.startswith("#"):
+                key = line.split("=", 1)[0].strip()
+                if key in updates:
+                    if key not in written:
+                        out.append(f"{key}={updates[key]}")
+                        written.add(key)
+                    continue
+            out.append(line)
+        if not saw_default:
+            if out and out[-1].strip():
+                out.append("")
+            out.append("[Default Applications]")
+            for k, v in updates.items():
+                out.append(f"{k}={v}")
+        elif in_default:
+            for k, v in updates.items():
+                if k not in written:
+                    out.append(f"{k}={v}")
+                    written.add(k)
+        tmp = target.with_name(f".{target.name}.nido-tmp.{os.getpid()}")
+        tmp.write_text("\n".join(out) + "\n", encoding="utf-8")
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, target)
+PYMIME
+fi
+
+if command -v update-desktop-database >/dev/null 2>&1; then
+  update-desktop-database -q /usr/share/applications || true
+fi
+
+# Verify Nido Minimal Desktop core pillars remain intact
+dpkg -s ubuntu-desktop-minimal >/dev/null
+dpkg -s network-manager >/dev/null
+dpkg -s pipewire >/dev/null 2>&1 || dpkg -s pipewire-bin >/dev/null
+dpkg -s bluez >/dev/null
+dpkg -s cups >/dev/null 2>&1 || dpkg -s cups-daemon >/dev/null 2>&1 || dpkg -s legacy-printer-app >/dev/null
+test -x /usr/bin/gnome-shell
+test -x /usr/bin/nautilus
+command -v cloud-init >/dev/null
+if dpkg -s ptyxis >/dev/null 2>&1; then
+  test -x /usr/bin/ptyxis
+  ! dpkg -s gnome-terminal >/dev/null 2>&1
+fi
+
+echo "[Ubuntu-Nido] Nido Minimal Desktop profile hook completed."

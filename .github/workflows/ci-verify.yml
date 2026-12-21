@@ -1,0 +1,33 @@
+name: Verify Public ISO Builder
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install lint tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends shellcheck gnupg gpgv python3
+
+      - name: Run public verification & anti-leak gates
+        run: make check
+
+      - name: Verify live signed APT index (amd64 & arm64 dry-run)
+        run: |
+          python3 scripts/fetch_signed_apt_packages.py --dry-run --arch amd64 --suite resolute --keyring keyrings/ubuntu-nido.asc
+          python3 scripts/fetch_signed_apt_packages.py --dry-run --arch arm64 --suite resolute --keyring keyrings/ubuntu-nido.asc
