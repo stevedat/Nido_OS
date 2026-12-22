@@ -1,0 +1,72 @@
+name: Hardware Report
+description: Share test results for your MacBook, laptop, PC, or VM / Gửi kết quả chạy thử thiết bị
+title: "[Hardware]: "
+labels: ["hardware"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Share how NidoOS runs on your device so we can update the compatibility list at [nidoos.nido-holdings.com/hardware](https://nidoos.nido-holdings.com/hardware).
+        Chia sẻ kết quả chạy NidoOS trên máy của bạn để cập nhật danh sách thiết bị hỗ trợ.
+  - type: input
+    id: device
+    attributes:
+      label: Device model / Dòng máy
+      placeholder: "e.g. MacBook Air 2015 / ThinkPad X1 Carbon Gen 7 / Dell Latitude 5420"
+    validations:
+      required: true
+  - type: input
+    id: specs
+    attributes:
+      label: CPU, GPU & RAM
+      placeholder: "e.g. Intel Core i5-5250U, HD 6000, 8 GB RAM"
+    validations:
+      required: true
+  - type: dropdown
+    id: build
+    attributes:
+      label: ISO & Install mode / Bản cài & cách chạy
+      options:
+        - amd64 — USB / Dual-boot
+        - amd64 — Live USB only
+        - arm64 — Apple Silicon VM (VMware Fusion / UTM / Parallels)
+        - arm64 — UEFI bare-metal / VM
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: NidoOS version / Phiên bản
+      placeholder: "e.g. 0.2.1 (Ubuntu 26.04 LTS)"
+      value: "0.2.1 (Ubuntu 26.04 LTS)"
+    validations:
+      required: true
+  - type: dropdown
+    id: status
+    attributes:
+      label: Overall result / Kết quả chung
+      options:
+        - Works out of the box (Chạy ổn định ngay)
+        - Works with notes (Chạy được, cần lưu ý nhỏ)
+        - Failed to boot or install (Không boot hoặc cài lỗi)
+    validations:
+      required: true
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: What works / Thành phần hoạt động tốt
+      options:
+        - label: Boot & Installer (Khởi động & cài đặt)
+        - label: Wi-Fi / Ethernet
+        - label: Display & HiDPI / Brightness (Màn hình & độ sáng)
+        - label: Keyboard & Touchpad (Bàn phím & trackpad)
+        - label: Audio & Microphone (Loa & micro)
+        - label: Sleep & Wake (Ngủ & đánh thức)
+        - label: Bluetooth & Camera
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes & optional `nido-doctor --hw-audit` output / Ghi chú thêm
+      placeholder: "Any BIOS settings (AHCI/Secure Boot), driver tweaks, or issues encountered (remove personal info before posting)."
+    validations:
+      required: false
