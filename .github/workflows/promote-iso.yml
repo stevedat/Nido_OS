@@ -1,0 +1,282 @@
+name: Promote NidoOS ISO to S3 CDN
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Verified Build NidoOS ISO workflow run ID"
+        required: true
+        type: string
+      arch:
+        description: "Architecture(s) to promote"
+        required: true
+        default: "amd64"
+        type: choice
+        options:
+          - "amd64"
+          - "arm64"
+          - "both"
+      release_id:
+        description: "Target release ID under releases/<release_id>/ (e.g. v0.2.1)"
+        required: true
+        default: "v0.2.1"
+        type: string
+      allow_overwrite_release:
+        description: "Allow overwriting an existing releases/<release_id>/ prefix"
+        required: false
+        default: false
+        type: boolean
+      sync_legacy_latest_files:
+        description: "Also copy ISO/checksums into legacy latest/ prefix (doubles ISO storage)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: nidoos-iso-promote
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ inputs.run_id }}
+      ARCH_MODE: ${{ inputs.arch }}
+      RELEASE_ID: ${{ inputs.release_id }}
+      ALLOW_OVERWRITE: ${{ inputs.allow_overwrite_release }}
+      SYNC_LEGACY: ${{ inputs.sync_legacy_latest_files }}
+      CDN_BUCKET: ${{ vars.CDN_BUCKET || 'nidoos-releases' }}
+      CDN_PUBLIC_URL: ${{ vars.CDN_PUBLIC_URL }}
+      RCLONE_CONFIG_CDN_TYPE: s3
+      RCLONE_CONFIG_CDN_PROVIDER: Other
+      RCLONE_CONFIG_CDN_REGION: auto
+      RCLONE_CONFIG_CDN_ENDPOINT: ${{ secrets.CDN_S3_ENDPOINT }}
+      RCLONE_CONFIG_CDN_ACCESS_KEY_ID: ${{ secrets.CDN_ACCESS_KEY_ID }}
+      RCLONE_CONFIG_CDN_SECRET_ACCESS_KEY: ${{ secrets.CDN_SECRET_ACCESS_KEY }}
+      RCLONE_CONFIG_CDN_ACL: private
+      RCLONE_CONFIG_CDN_NO_CHECK_BUCKET: "true"
+    steps:
+      - name: Checkout manifest helper
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/iso_release_manifest.py
+          sparse-checkout-cone-mode: false
+
+      - name: Validate inputs and S3 CDN credentials
+        run: |
+          set -euo pipefail
+          python3 scripts/iso_release_manifest.py validate-id "${RELEASE_ID}"
+          if [[ ! "${RUN_ID}" =~ ^[0-9]+$ ]]; then
+            echo "ERROR: run_id must be numeric, got: ${RUN_ID}" >&2
+            exit 1
+          fi
+          if [ -z "${CDN_PUBLIC_URL:-}" ] || [ -z "${RCLONE_CONFIG_CDN_ENDPOINT:-}" ] || [ -z "${RCLONE_CONFIG_CDN_ACCESS_KEY_ID:-}" ] || [ -z "${RCLONE_CONFIG_CDN_SECRET_ACCESS_KEY:-}" ]; then
+            echo "ERROR: Missing CDN_PUBLIC_URL or S3 CDN secrets." >&2
+            exit 1
+          fi
+
+      - name: Free runner disk space & install rclone
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet &
+          sudo rm -rf /usr/local/lib/android &
+          sudo rm -rf /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL &
+          wait
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends rclone
+          df -h /
+
+      - name: Download, verify, and upload verified ISO(s) to S3 CDN
+        run: |
+          set -euo pipefail
+          WORK_DIR="$(mktemp -d)"
+          trap 'rm -rf "${WORK_DIR}"' EXIT
+          META_DIR="${WORK_DIR}/meta"
+          mkdir -p "${META_DIR}"
+
+          if [ "${ARCH_MODE}" = "both" ]; then
+            ARCHES=("amd64" "arm64")
+          else
+            ARCHES=("${ARCH_MODE}")
+          fi
+
+          RUN_JSON="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}")"
+          RUN_CONCLUSION="$(printf '%s' "${RUN_JSON}" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("conclusion",""))')"
+          COMMIT_SHA="$(printf '%s' "${RUN_JSON}" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("head_sha",""))')"
+          if [ "${RUN_CONCLUSION}" != "success" ]; then
+            echo "ERROR: Source run ${RUN_ID} conclusion is '${RUN_CONCLUSION}' (expected 'success')." >&2
+            exit 1
+          fi
+
+          TARGET_PREFIX="releases/${RELEASE_ID}"
+          PUB_BASE="${CDN_PUBLIC_URL%/}"
+
+          if [ "${ALLOW_OVERWRITE}" != "true" ]; then
+            if rclone lsf "cdn:${CDN_BUCKET}/${TARGET_PREFIX}/release-manifest.json" 2>/dev/null | grep -q "release-manifest.json"; then
+              echo "ERROR: ${TARGET_PREFIX} already exists on CDN and allow_overwrite_release=false." >&2
+              exit 1
+            fi
+          fi
+
+          for arch in "${ARCHES[@]}"; do
+            ARCH_DIR="${WORK_DIR}/${arch}"
+            mkdir -p "${ARCH_DIR}"
+            echo "==> Downloading ${arch} ISO & checksums from run ${RUN_ID}..."
+            gh run download "${RUN_ID}" \
+              -R "${GITHUB_REPOSITORY}" \
+              -n "nidoos-iso-${arch}" \
+              -n "nidoos-sha256-${arch}" \
+              -D "${ARCH_DIR}"
+
+            ISO_FILE="${ARCH_DIR}/NidoOS-desktop-${arch}.iso"
+            SHA_FILE="${ARCH_DIR}/NidoOS-desktop-${arch}.sha256"
+            JSON_FILE="${ARCH_DIR}/NidoOS-desktop-${arch}.json"
+            MF_FILE="${ARCH_DIR}/NidoOS-desktop-${arch}.manifest"
+            test -f "${ISO_FILE}"
+            test -f "${SHA_FILE}"
+            test -f "${JSON_FILE}"
+
+            echo "==> Verifying SHA-256 of ${ISO_FILE}..."
+            (cd "${ARCH_DIR}" && sha256sum -c "NidoOS-desktop-${arch}.sha256")
+            cp "${JSON_FILE}" "${META_DIR}/NidoOS-desktop-${arch}.json"
+
+            echo "==> Uploading ${TARGET_PREFIX}/NidoOS-desktop-${arch}.iso to S3 CDN..."
+            rclone copyto "${ISO_FILE}" "cdn:${CDN_BUCKET}/${TARGET_PREFIX}/NidoOS-desktop-${arch}.iso" \
+              --s3-upload-concurrency=8 --s3-chunk-size=64M --retries=5 --low-level-retries=10 \
+              --header-upload "Cache-Control: public, max-age=31536000, immutable" \
+              --header-upload "Content-Type: application/octet-stream" \
+              --stats=10s --stats-one-line
+            rclone copyto "${SHA_FILE}" "cdn:${CDN_BUCKET}/${TARGET_PREFIX}/NidoOS-desktop-${arch}.sha256" \
+              --retries=5 \
+              --header-upload "Cache-Control: public, max-age=31536000, immutable" \
+              --header-upload "Content-Type: text/plain; charset=utf-8"
+            if [ -f "${MF_FILE}" ]; then
+              rclone copyto "${MF_FILE}" "cdn:${CDN_BUCKET}/${TARGET_PREFIX}/NidoOS-desktop-${arch}.manifest" \
+                --retries=5 \
+                --header-upload "Cache-Control: public, max-age=31536000, immutable" \
+                --header-upload "Content-Type: text/plain; charset=utf-8"
+            fi
+
+            if [ "${SYNC_LEGACY}" = "true" ]; then
+              echo "==> Syncing legacy latest/ copy for ${arch}..."
+              rclone copyto "cdn:${CDN_BUCKET}/${TARGET_PREFIX}/NidoOS-desktop-${arch}.iso" "cdn:${CDN_BUCKET}/latest/NidoOS-desktop-${arch}.iso" --retries=5
+              rclone copyto "${SHA_FILE}" "cdn:${CDN_BUCKET}/latest/NidoOS-desktop-${arch}.sha256" --retries=5
+              if [ -f "${MF_FILE}" ]; then
+                rclone copyto "${MF_FILE}" "cdn:${CDN_BUCKET}/latest/NidoOS-desktop-${arch}.manifest" --retries=5
+              fi
+            fi
+
+            rm -f "${ISO_FILE}"
+          done
+
+          VERSION="${RELEASE_ID#v}"
+          VERSION="${VERSION%%-*}"
+          EXTRA_ARGS=()
+          if [ "${ARCH_MODE}" = "both" ]; then
+            EXTRA_ARGS+=(--require-dual-arch)
+          fi
+
+          python3 scripts/iso_release_manifest.py build-manifest \
+            --release-id "${RELEASE_ID}" \
+            --version "${VERSION}" \
+            --ubuntu-version "26.04" \
+            --commit-sha "${COMMIT_SHA}" \
+            --build-run-id "${RUN_ID}" \
+            --prefix "${TARGET_PREFIX}" \
+            --public-base "${PUB_BASE}" \
+            --meta-dir "${META_DIR}" \
+            --out-manifest "${WORK_DIR}/release-manifest.json" \
+            --out-sums "${WORK_DIR}/SHA256SUMS.txt" \
+            "${EXTRA_ARGS[@]}"
+
+          rclone copyto "${WORK_DIR}/SHA256SUMS.txt" "cdn:${CDN_BUCKET}/${TARGET_PREFIX}/SHA256SUMS.txt" \
+            --retries=5 \
+            --header-upload "Cache-Control: public, max-age=31536000, immutable" \
+            --header-upload "Content-Type: text/plain; charset=utf-8"
+          rclone copyto "${WORK_DIR}/release-manifest.json" "cdn:${CDN_BUCKET}/${TARGET_PREFIX}/release-manifest.json" \
+            --retries=5 \
+            --header-upload "Cache-Control: public, max-age=31536000, immutable" \
+            --header-upload "Content-Type: application/json; charset=utf-8"
+
+          if [ "${SYNC_LEGACY}" = "true" ]; then
+            rclone copyto "${WORK_DIR}/SHA256SUMS.txt" "cdn:${CDN_BUCKET}/latest/SHA256SUMS.txt" \
+              --retries=5 \
+              --header-upload "Cache-Control: public, max-age=60, must-revalidate" \
+              --header-upload "Content-Type: text/plain; charset=utf-8"
+          fi
+
+          python3 - "${WORK_DIR}/release-manifest.json" "${WORK_DIR}/latest.json" "${PUB_BASE}" <<'PY'
+          import hashlib, json, sys
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          mf_path, out_path, pub_base = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3].rstrip("/")
+          mf_bytes = mf_path.read_bytes()
+          mf = json.loads(mf_bytes.decode("utf-8"))
+          prefix = mf["prefix"]
+          pointer = {
+              "schema_version": 1,
+              "channel": "latest",
+              "release_id": mf["release_id"],
+              "version": mf["version"],
+              "ubuntu_version": mf["ubuntu_version"],
+              "commit_sha": mf["commit_sha"],
+              "build_run_id": mf["build_run_id"],
+              "promoted_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "previous_release_id": None,
+              "prefix": prefix,
+              "manifest_path": f"{prefix}/release-manifest.json",
+              "manifest_url": f"{pub_base}/{prefix}/release-manifest.json",
+              "manifest_sha256": hashlib.sha256(mf_bytes).hexdigest(),
+              "checksums_path": mf["checksums_path"],
+              "checksums_url": mf["checksums_url"],
+              "checksums_sha256": mf["checksums_sha256"],
+              "artifacts": mf["artifacts"],
+          }
+          out_path.write_text(json.dumps(pointer, indent=2) + "\n", encoding="utf-8")
+          PY
+
+          rclone copyto "${WORK_DIR}/latest.json" "cdn:${CDN_BUCKET}/latest.json" \
+            --retries=5 \
+            --header-upload "Cache-Control: public, max-age=60, must-revalidate" \
+            --header-upload "Content-Type: application/json; charset=utf-8"
+
+          echo "==> Verifying public HTTPS CDN objects..."
+          python3 - "${PUB_BASE}" "${WORK_DIR}/latest.json" "${WORK_DIR}/SHA256SUMS.txt" <<'PY'
+          import json, sys, urllib.request
+          from pathlib import Path
+
+          pub_base = sys.argv[1].rstrip("/")
+          expected_ptr = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
+          expected_sums = Path(sys.argv[3]).read_text(encoding="utf-8").strip()
+
+          def http_get(url: str) -> str:
+              req = urllib.request.Request(url, headers={"User-Agent": "nidoos-promote-verify/1.0", "Cache-Control": "no-cache"})
+              with urllib.request.urlopen(req, timeout=30) as r:
+                  assert r.status == 200, f"GET {url} -> {r.status}"
+                  return r.read().decode("utf-8")
+
+          def http_head_len(url: str) -> int:
+              req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "nidoos-promote-verify/1.0", "Cache-Control": "no-cache"})
+              with urllib.request.urlopen(req, timeout=30) as r:
+                  assert r.status == 200, f"HEAD {url} -> {r.status}"
+                  return int(r.headers.get("Content-Length", "0"))
+
+          live_ptr = json.loads(http_get(f"{pub_base}/latest.json"))
+          assert live_ptr["build_run_id"] == expected_ptr["build_run_id"], live_ptr
+          for arch, art in expected_ptr["artifacts"].items():
+              live_len = http_head_len(art["url"])
+              assert live_len == art["size_bytes"], f"{arch}: live {live_len} != expected {art['size_bytes']}"
+              print(f"OK {arch}: {art['url']} ({live_len} bytes, sha256={art['sha256'][:12]}...)")
+          live_sums = http_get(expected_ptr["checksums_url"]).strip()
+          assert live_sums == expected_sums, "SHA256SUMS.txt mismatch"
+          print("OK latest.json & SHA256SUMS.txt verified live.")
+          PY
