@@ -133,6 +133,9 @@ jobs:
             gh run download "${RUN_ID}" \
               -R "${GITHUB_REPOSITORY}" \
               -n "nidoos-iso-${arch}" \
+              -D "${ARCH_DIR}"
+            gh run download "${RUN_ID}" \
+              -R "${GITHUB_REPOSITORY}" \
               -n "nidoos-sha256-${arch}" \
               -D "${ARCH_DIR}"
 
