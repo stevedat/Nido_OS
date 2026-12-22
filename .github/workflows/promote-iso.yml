@@ -132,12 +132,40 @@ jobs:
             echo "==> Downloading ${arch} ISO & checksums from run ${RUN_ID}..."
             gh run download "${RUN_ID}" \
               -R "${GITHUB_REPOSITORY}" \
-              -n "nidoos-iso-${arch}" \
-              -D "${ARCH_DIR}"
-            gh run download "${RUN_ID}" \
-              -R "${GITHUB_REPOSITORY}" \
               -n "nidoos-sha256-${arch}" \
               -D "${ARCH_DIR}"
+            ART_ID="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/artifacts?per_page=100" \
+              --jq ".artifacts[] | select(.name == \"nidoos-iso-${arch}\" and .expired == false) | .id" | head -n 1)"
+            if [ -z "${ART_ID}" ]; then
+              echo "ERROR: Artifact nidoos-iso-${arch} not found on run ${RUN_ID}" >&2
+              exit 1
+            fi
+            ZIP_FILE="${ARCH_DIR}/nidoos-iso-${arch}.zip"
+            DL_OK=0
+            for attempt in 1 2 3 4 5; do
+              BLOB_URL="$(curl -sS -D - -o /dev/null \
+                -H "Authorization: Bearer ${GH_TOKEN}" \
+                "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/artifacts/${ART_ID}/zip" \
+                | awk -F': ' 'tolower($1)=="location"{print $2}' | tr -d '\r\n')"
+              if [ -z "${BLOB_URL}" ]; then
+                echo "WARN: Empty redirect URL on attempt ${attempt}, retrying..." >&2
+                sleep 3
+                continue
+              fi
+              if curl -fS --http1.1 -C - --retry 5 --retry-delay 3 --connect-timeout 30 --max-time 600 \
+                -o "${ZIP_FILE}" "${BLOB_URL}"; then
+                DL_OK=1
+                break
+              fi
+              echo "WARN: Resumable curl attempt ${attempt}/5 interrupted; retrying..." >&2
+              sleep 3
+            done
+            if [ "${DL_OK}" != "1" ]; then
+              echo "ERROR: Failed to download nidoos-iso-${arch} after 5 attempts" >&2
+              exit 1
+            fi
+            unzip -o -q "${ZIP_FILE}" -d "${ARCH_DIR}"
+            rm -f "${ZIP_FILE}"
 
             ISO_FILE="${ARCH_DIR}/NidoOS-desktop-${arch}.iso"
             SHA_FILE="${ARCH_DIR}/NidoOS-desktop-${arch}.sha256"
