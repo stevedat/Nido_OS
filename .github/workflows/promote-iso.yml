@@ -59,7 +59,6 @@ jobs:
       RCLONE_CONFIG_CDN_ENDPOINT: ${{ secrets.CDN_S3_ENDPOINT }}
       RCLONE_CONFIG_CDN_ACCESS_KEY_ID: ${{ secrets.CDN_ACCESS_KEY_ID }}
       RCLONE_CONFIG_CDN_SECRET_ACCESS_KEY: ${{ secrets.CDN_SECRET_ACCESS_KEY }}
-      RCLONE_CONFIG_CDN_ACL: private
       RCLONE_CONFIG_CDN_NO_CHECK_BUCKET: "true"
     steps:
       - name: Checkout manifest helper
@@ -220,7 +219,7 @@ jobs:
             --version "${VERSION}" \
             --ubuntu-version "26.04" \
             --commit-sha "${COMMIT_SHA}" \
-            --build-run-id "${RUN_ID}" \
+            --run-id "${RUN_ID}" \
             --prefix "${TARGET_PREFIX}" \
             --public-base "${PUB_BASE}" \
             --meta-dir "${META_DIR}" \
