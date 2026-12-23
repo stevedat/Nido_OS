@@ -102,6 +102,11 @@ raw = re.sub(
     "",
     raw,
 )
+raw = re.sub(
+    r"(?ms)^# BEGIN NIDOOS VERIFY USB ENTRY\n.*?^# END NIDOOS VERIFY USB ENTRY\n*",
+    "",
+    raw,
+)
 
 # Drop noisy OEM install menuentry blocks on ISO boot menus (unneeded clutter)
 if cfg_path.suffix == ".cfg" and cfg_path.name in ("grub.cfg", "loopback.cfg"):
@@ -167,6 +172,7 @@ for line in raw.splitlines():
             line = f"{indent}{cleaned}"
         else:
             for quiet_arg in (
+                "fsck.mode=skip",
                 "loglevel=3",
                 "rd.udev.log_level=3",
                 "systemd.show_status=false",
@@ -227,6 +233,20 @@ if is_main_grub:
         "# END NIDOOS GRUB THEME\n\n"
     )
     body = theme_block + body
+    verify_block = (
+        "# BEGIN NIDOOS VERIFY USB ENTRY\n"
+        f'menuentry "{brand_name} (Verify USB Integrity)" {{\n'
+        "\tset gfxpayload=keep\n"
+        f"\tlinux\t/casper/vmlinuz locale={default_locale} quiet splash ---\n"
+        "\tinitrd\t/casper/initrd\n"
+        "}\n"
+        "# END NIDOOS VERIFY USB ENTRY\n"
+    )
+    efi_marker = re.search(r'(?m)^(?:grub_platform|if\s+\[\s*"\$grub_platform")', body)
+    if efi_marker:
+        body = body[: efi_marker.start()] + verify_block + body[efi_marker.start() :]
+    else:
+        body = body.rstrip("\n") + "\n" + verify_block
 
 cfg_path.write_text(body + ("\n" if not body.endswith("\n") else ""), encoding="utf-8")
 PY

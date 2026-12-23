@@ -39,6 +39,8 @@ libnss3-tools
 librsvg2-common
 libsecret-tools
 libccid
+mesa-va-drivers
+mesa-vulkan-drivers
 ntfs-3g
 open-vm-tools-desktop
 opensc
@@ -58,6 +60,7 @@ tesseract-ocr-vie
 ufw
 unattended-upgrades
 unzip
+vainfo
 wget
 xdg-desktop-portal-gnome
 zenity

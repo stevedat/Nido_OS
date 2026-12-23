@@ -17,6 +17,43 @@ clean_virtual_dirs() {
   done
 }
 
+_run_snap_preseed_in_target() {
+  local snap_preseed_bin="$1"
+  local target_dir="$2"
+  shift 2
+
+  local mounted=()
+  local rc=0
+
+  mkdir -p "${target_dir}/dev" "${target_dir}/proc" "${target_dir}/sys"
+  if ! mountpoint -q "${target_dir}/dev" 2>/dev/null; then
+    mount --bind /dev "${target_dir}/dev"
+    mounted+=("${target_dir}/dev")
+  fi
+  if ! mountpoint -q "${target_dir}/proc" 2>/dev/null; then
+    mount -t proc proc "${target_dir}/proc"
+    mounted+=("${target_dir}/proc")
+  fi
+  if ! mountpoint -q "${target_dir}/sys" 2>/dev/null; then
+    mount --bind /sys "${target_dir}/sys"
+    mounted+=("${target_dir}/sys")
+  fi
+  if [ -d /sys/kernel/security ] && ! mountpoint -q "${target_dir}/sys/kernel/security" 2>/dev/null; then
+    mkdir -p "${target_dir}/sys/kernel/security" 2>/dev/null || true
+    if mount --bind /sys/kernel/security "${target_dir}/sys/kernel/security" 2>/dev/null; then
+      mounted+=("${target_dir}/sys/kernel/security")
+    fi
+  fi
+
+  "$snap_preseed_bin" "$@" "$target_dir" || rc=$?
+
+  local idx
+  for (( idx=${#mounted[@]}-1; idx>=0; idx-- )); do
+    umount "${mounted[$idx]}" 2>/dev/null || umount -l "${mounted[$idx]}" 2>/dev/null || true
+  done
+  return "$rc"
+}
+
 reset_and_prune_snap_seed() {
   local target_dir="$1"
   local require_installer="${2:-0}"
@@ -42,7 +79,7 @@ reset_and_prune_snap_seed() {
 
   if [ -n "$snap_preseed" ] && [ -f "${target_dir}/var/lib/snapd/state.json" ]; then
     info "  → Resetting pre-seeded snapd state in ${target_dir}..."
-    "$snap_preseed" --reset "$target_dir" || warn "snap-preseed --reset returned non-zero for ${target_dir}; continuing with deterministic cleanup."
+    _run_snap_preseed_in_target "$snap_preseed" "$target_dir" --reset || warn "snap-preseed --reset returned non-zero for ${target_dir}; continuing with deterministic cleanup."
   fi
 
   info "  → Pruning unwanted pre-seeded snaps (+ unused desktop content runtimes=${NIDO_PRUNE_SNAP_RUNTIMES:-1}) in ${target_dir}..."
@@ -53,9 +90,9 @@ reset_and_prune_snap_seed() {
 
   if [ -n "$snap_preseed" ] && [ "${NIDO_SKIP_SNAP_RESEED:-0}" != "1" ]; then
     info "  → Re-preseeding clean snap seed in ${target_dir}..."
-    if ! "$snap_preseed" "$target_dir"; then
+    if ! _run_snap_preseed_in_target "$snap_preseed" "$target_dir"; then
       warn "snap-preseed re-preseed failed for ${target_dir}; resetting to clean un-preseeded state (snapd.seeded.service will seed on first boot)."
-      "$snap_preseed" --reset "$target_dir" || true
+      _run_snap_preseed_in_target "$snap_preseed" "$target_dir" --reset || true
       python3 "$SCRIPT_DIR/scripts/prune_snap_seed.py" \
         --rootfs "$target_dir" \
         --reset-state \

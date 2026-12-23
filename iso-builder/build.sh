@@ -43,9 +43,9 @@ for arg in "$@"; do
     --release)
       FAST_ISO=0
       SQUASHFS_COMP="zstd"
-      SQUASHFS_OPTS=(-b 1M -Xcompression-level 19 -noappend)
+      SQUASHFS_OPTS=(-b 256K -Xcompression-level 19 -noappend)
       export FAST_ISO SQUASHFS_COMP
-      info "Release mode: zstd level 19 compression (compact ISO + fast Live boot & install)"
+      info "Release mode: zstd level 19 (-b 256K for fast USB Live boot & install)"
       ;;
     --compact)
       FAST_ISO=0

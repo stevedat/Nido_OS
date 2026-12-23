@@ -244,21 +244,23 @@ step_customize() {
   # Install x86_64 laptop hardware essentials missing from stock Ubuntu minimal ISO:
   # - intel-media-va-driver (Broadwell Gen 5 -> Core Ultra Gen 15 VA-API GPU video decode)
   # - i965-va-driver (Ivy Bridge / Haswell 2012-2014 VA-API GPU video decode)
+  # - thermald (Intel DPTF active thermal & fan envelope management)
   # - mbpfan (19 KB Apple SMC fan daemon; strictly hardware-gated via
   #   50-nidoos-apple-only.conf + masked mbpfan.depend.conf so non-Apple PCs/VMs skip cleanly)
   if [ "$TARGET_ARCH" = "amd64" ]; then
-    info "  → Installing amd64 Intel VA-API hardware video drivers & Apple SMC fan daemon..."
+    info "  → Installing amd64 Intel VA-API drivers, thermald & Apple SMC fan daemon..."
     chroot "$WORK_DIR/squashfs" /bin/bash -c '
       set -euo pipefail
       export DEBIAN_FRONTEND=noninteractive
       APT_LOCK_TIMEOUT="${APT_LOCK_TIMEOUT:-600}"
       apt-get -o DPkg::Lock::Timeout="$APT_LOCK_TIMEOUT" install -y --no-install-recommends \
-        intel-media-va-driver i965-va-driver mbpfan
+        intel-media-va-driver i965-va-driver thermald mbpfan
       mkdir -p /etc/modules-load.d
       ln -snf /dev/null /etc/modules-load.d/mbpfan.depend.conf
       systemctl enable mbpfan.service >/dev/null 2>&1 || true
+      systemctl enable thermald.service >/dev/null 2>&1 || true
     '
-    ok "amd64 VA-API video drivers & hardware-gated mbpfan installed."
+    ok "amd64 VA-API video drivers, thermald & hardware-gated mbpfan installed."
   fi
 
   # Precompile hardware-gated Broadcom STA (wl.ko) on amd64 directly from the ISO's
@@ -563,13 +565,22 @@ check_vi(\"/usr/share/fonts/truetype/noto/NotoMono-Regular.ttf\")"
     /usr/libexec/ubuntu-nido/detect-broadcom-wl --self-test >/dev/null
     test -f /usr/lib/systemd/system/nido-broadcom-wl-detect.service
     test -L /etc/systemd/system/multi-user.target.wants/nido-broadcom-wl-detect.service
+    test -x /usr/bin/nido-hw-probe
+    /usr/bin/nido-hw-probe --self-test >/dev/null
+    test -x /usr/libexec/ubuntu-nido/nido-hw-tune
+    test -f /usr/share/nido-hw/profiles.json
+    test -f /usr/lib/systemd/system/nido-hw-tune.service
+    test -L /etc/systemd/system/multi-user.target.wants/nido-hw-tune.service
     test -f /etc/modprobe.d/nido-broadcom-wl.conf
+    dpkg -s mesa-va-drivers >/dev/null 2>&1
+    dpkg -s mesa-vulkan-drivers >/dev/null 2>&1
     command -v cloud-init >/dev/null
     if [ "$(dpkg --print-architecture)" = "amd64" ]; then
       test -f /usr/share/nido-broadcom-sta/broadcom-sta.ids
       ls /lib/modules/*/kernel/drivers/net/wireless/nido-wl/wl.ko* >/dev/null
       dpkg -s intel-media-va-driver >/dev/null 2>&1
       dpkg -s i965-va-driver >/dev/null 2>&1
+      dpkg -s thermald >/dev/null 2>&1
       dpkg -s mbpfan >/dev/null 2>&1
       test -L /etc/modules-load.d/mbpfan.depend.conf
     fi
