@@ -37,16 +37,16 @@
 
 | Thiết bị | Bộ cài (CDN tốc độ cao) | Phù hợp cho |
 | :--- | :--- | :--- |
-| **PC & Laptop (`amd64`)** | [**NidoOS-desktop-amd64.iso**](https://pub-1972d169061247c2aec05aa7ba69026f.r2.dev/latest/NidoOS-desktop-amd64.iso) | Máy tính & Laptop Intel / AMD |
-| **Apple Silicon & ARM (`arm64`)** | [**NidoOS-desktop-arm64.iso**](https://pub-1972d169061247c2aec05aa7ba69026f.r2.dev/latest/NidoOS-desktop-arm64.iso) | Máy ảo Apple Silicon & thiết bị ARM64 UEFI |
+| **PC & Laptop (`amd64`)** | [**NidoOS-desktop-amd64.iso**](https://pub-1972d169061247c2aec05aa7ba69026f.r2.dev/releases/v0.2.1/NidoOS-desktop-amd64.iso) (`4.38 GiB`) | Máy tính & Laptop Intel / AMD |
+| **Apple Silicon & ARM (`arm64`)** | Sắp ra mắt (có thể tự build bằng `make iso-arm64-fast`) | Máy ảo Apple Silicon & thiết bị ARM64 UEFI |
 
-Kiểm tra toàn vẹn tệp bằng [`SHA256SUMS.txt`](https://pub-1972d169061247c2aec05aa7ba69026f.r2.dev/latest/SHA256SUMS.txt):
+Kiểm tra toàn vẹn tệp bằng [`SHA256SUMS.txt`](https://pub-1972d169061247c2aec05aa7ba69026f.r2.dev/releases/v0.2.1/SHA256SUMS.txt):
 
 ```sh
 sha256sum --ignore-missing -c SHA256SUMS.txt
 ```
 
-> **Thông tin phát hành & danh sách gói:** [`latest.json`](https://pub-1972d169061247c2aec05aa7ba69026f.r2.dev/latest.json) · [`amd64.manifest`](https://pub-1972d169061247c2aec05aa7ba69026f.r2.dev/latest/NidoOS-desktop-amd64.manifest) · [`arm64.manifest`](https://pub-1972d169061247c2aec05aa7ba69026f.r2.dev/latest/NidoOS-desktop-arm64.manifest)
+> **Thông tin phát hành & danh sách gói:** [`latest.json`](https://pub-1972d169061247c2aec05aa7ba69026f.r2.dev/latest.json) · [`release-manifest.json`](https://pub-1972d169061247c2aec05aa7ba69026f.r2.dev/releases/v0.2.1/release-manifest.json) · [`amd64.manifest`](https://pub-1972d169061247c2aec05aa7ba69026f.r2.dev/releases/v0.2.1/NidoOS-desktop-amd64.manifest)
 
 ## Cài đặt nhanh
 
