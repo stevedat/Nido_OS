@@ -294,8 +294,8 @@ CASPERDROP
         sed -i -E \
           -e "s/libreoffice-(writer|calc|impress)\.desktop/nidooffice.desktop/g" \
           -e "s/libreoffice-[A-Za-z0-9_.-]+\.desktop;?//g" \
-          -e "s/thunderbird_thunderbird\.desktop/co.hyprlab.Hylki.desktop/g" \
-          -e "s/thunderbird\.desktop/co.hyprlab.Hylki.desktop/g" \
+          -e "s/thunderbird_thunderbird\.desktop;?//g" \
+          -e "s/thunderbird\.desktop;?//g" \
           -e "s/snap-store[^;]*\.desktop;?//g" \
           -e "/^[^=[]+=$/d" \
           "$sys_mf" || true
