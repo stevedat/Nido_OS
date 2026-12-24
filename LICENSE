@@ -36,9 +36,8 @@ and the NidoOS distribution are governed by the following clear two-layer terms:
 4. Third-Party Open-Source Components & Copyleft Compliance
    NidoOS aggregates independent third-party open-source packages (including
    Ubuntu base packages, Linux kernel, GNOME desktop, VieLotus-IM under
-   GPL-3.0, Geary under LGPL-2.1-or-later, Hylki under AGPL-3.0-or-later,
-   Himalaya CLI under MIT, Bibata Modern Classic Cursor under GPL-3.0, and
-   Be Vietnam Pro / Noto Sans fonts under SIL OFL 1.1) solely as separate
+   GPL-3.0, Himalaya CLI under MIT, Bibata Modern Classic Cursor under GPL-3.0,
+   and Be Vietnam Pro / Noto Sans fonts under SIL OFL 1.1) solely as separate
    packages as documented in THIRD_PARTY_PROVENANCE.md. Each third-party
    component remains governed solely by its own original license, with full
    upstream source links and verification provenance provided in

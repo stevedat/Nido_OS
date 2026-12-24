@@ -13,7 +13,7 @@ body:
         - SenBoard / Sen Việt (VieLotusIM / nido-ime-bridge)
         - NidoOffice
         - NidoBox
-        - Email (Hylki / Geary / Himalaya)
+        - Email (Himalaya CLI / Hylki MCP Bridge)
         - NidoAI Gateway
         - NidoAgent CLI
         - Documentation

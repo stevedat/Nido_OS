@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Hook 0180: Install lightweight AI-ready Email CLI (Himalaya CLI only; Hylki GUI is optional via APT/NidoHub)
+# Hook 0180: Install lightweight AI-ready Email CLI (Himalaya CLI only; user-installed upstream Hylki bridges automatically via MCP)
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 
@@ -42,4 +42,4 @@ if [ ! -x /usr/local/bin/himalaya ]; then
 fi
 
 /usr/local/bin/himalaya --version
-echo "[NidoOS] Email CLI (Himalaya ${HIMALAYA_VERSION}) verified (GUI client Hylki is optional via APT/NidoHub)."
+echo "[NidoOS] Email CLI (Himalaya ${HIMALAYA_VERSION}) verified (user-installed upstream Hylki bridges automatically via MCP)."

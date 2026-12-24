@@ -17,8 +17,6 @@ This ledger records every upstream base system, first-party external package, bu
 
 | Component | Version / Ref | Upstream Source | License | Integrity / Hygiene Rule |
 | --- | --- | --- | --- | --- |
-| Geary | Ubuntu archive | `https://gitlab.gnome.org/GNOME/geary` | LGPL-2.1-or-later | Ubuntu APT signed archive (`0180-nido-email-stack.hook.chroot`) |
-| Hylki | `v2.0.0` (`2.0.0-1+nido1`) | `https://github.com/hyprlab/hylki` | AGPL-3.0-or-later | Pinned `amd64` & `arm64` SHA-256 digests, zero maintainer scripts, third-party `/etc/apt/sources.list.d/hylki*.sources` stripped (`scripts/build_hylki_deb.sh`) |
 | Himalaya CLI | `v2.2.1` | `https://github.com/pimalaya/himalaya` | MIT | Pinned `amd64` & `arm64` SHA-256 digests in `0180-nido-email-stack.hook.chroot` |
 | Node.js | `>= 22.x` | `https://nodejs.org` / `https://deb.nodesource.com` | MIT | Ubuntu APT preferred; NodeSource 22.x fallback (`customize.sh`, `0200-nido-ai-stack.hook.chroot`) |
 | Be Vietnam Pro | Static TTF (`main`) | `https://github.com/bettergui/BeVietnamPro` | SIL OFL 1.1 | Static `fonts/ttf/*.ttf` only; variable `*[wght].ttf` excluded (`0100-nido-gnome-setup.hook.chroot`) |
