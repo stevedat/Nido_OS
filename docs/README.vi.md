@@ -37,8 +37,8 @@
 
 | Thiết bị | Bộ cài (CDN tốc độ cao) | Phù hợp cho |
 | :--- | :--- | :--- |
-| **PC & Laptop (`amd64`)** | [**NidoOS-desktop-amd64.iso**](https://pub-1972d169061247c2aec05aa7ba69026f.r2.dev/releases/v0.2.1/NidoOS-desktop-amd64.iso) (`4.39 GiB`) | Máy tính & Laptop Intel / AMD |
-| **Apple Silicon & ARM (`arm64`)** | [**NidoOS-desktop-arm64.iso**](https://pub-1972d169061247c2aec05aa7ba69026f.r2.dev/releases/v0.2.1/NidoOS-desktop-arm64.iso) (`2.87 GiB`) | Máy ảo Apple Silicon & thiết bị ARM64 UEFI |
+| **PC & Laptop (`amd64`)** | [**NidoOS-desktop-amd64.iso**](https://pub-1972d169061247c2aec05aa7ba69026f.r2.dev/releases/v0.2.1/NidoOS-desktop-amd64.iso) (`4.38 GiB`) | Máy tính & Laptop Intel / AMD |
+| **Apple Silicon & ARM (`arm64`)** | [**NidoOS-desktop-arm64.iso**](https://pub-1972d169061247c2aec05aa7ba69026f.r2.dev/releases/v0.2.1/NidoOS-desktop-arm64.iso) (`2.88 GiB`) | Máy ảo Apple Silicon & thiết bị ARM64 UEFI |
 
 Kiểm tra toàn vẹn tệp bằng [`SHA256SUMS.txt`](https://pub-1972d169061247c2aec05aa7ba69026f.r2.dev/releases/v0.2.1/SHA256SUMS.txt):
 

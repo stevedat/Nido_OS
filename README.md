@@ -38,8 +38,8 @@
 
 | Device | Installer (Edge CDN) | Recommended For |
 | :--- | :--- | :--- |
-| **PC & Laptop (`amd64`)** | [**NidoOS-desktop-amd64.iso**](https://pub-1972d169061247c2aec05aa7ba69026f.r2.dev/releases/v0.2.1/NidoOS-desktop-amd64.iso) (`4.39 GiB`) | Intel & AMD PCs / Laptops |
-| **Apple Silicon & ARM (`arm64`)** | [**NidoOS-desktop-arm64.iso**](https://pub-1972d169061247c2aec05aa7ba69026f.r2.dev/releases/v0.2.1/NidoOS-desktop-arm64.iso) (`2.87 GiB`) | Apple Silicon VMs & UEFI ARM64 |
+| **PC & Laptop (`amd64`)** | [**NidoOS-desktop-amd64.iso**](https://pub-1972d169061247c2aec05aa7ba69026f.r2.dev/releases/v0.2.1/NidoOS-desktop-amd64.iso) (`4.38 GiB`) | Intel & AMD PCs / Laptops |
+| **Apple Silicon & ARM (`arm64`)** | [**NidoOS-desktop-arm64.iso**](https://pub-1972d169061247c2aec05aa7ba69026f.r2.dev/releases/v0.2.1/NidoOS-desktop-arm64.iso) (`2.88 GiB`) | Apple Silicon VMs & UEFI ARM64 |
 
 Verify downloads with [`SHA256SUMS.txt`](https://pub-1972d169061247c2aec05aa7ba69026f.r2.dev/releases/v0.2.1/SHA256SUMS.txt):
 
