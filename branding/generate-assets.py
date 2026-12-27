@@ -1257,82 +1257,318 @@ def _write_accent_rail_select_slices(theme_dir: Path) -> list[Path]:
     return written
 
 
-def generate_grub_theme(theme_dir: Path, nido_version: str = "") -> list[Path]:
-    """Generate an ultra-simplified, asymmetric OLED NidoOS GRUB2 theme ('Monolith Horizon').
+def _grub_blend_rgba_px(buf: bytearray, w: int, h: int, x: int, y: int, r: int, g: int, b: int, a: float) -> None:
+    if x < 0 or x >= w or y < 0 or y >= h or a <= 0.0:
+        return
+    a = min(1.0, a)
+    off = (y * w + x) * 4
+    da = buf[off + 3] / 255.0
+    out_a = a + da * (1.0 - a)
+    if out_a <= 1e-6:
+        return
+    buf[off] = int(round((r * a + buf[off] * da * (1.0 - a)) / out_a))
+    buf[off + 1] = int(round((g * a + buf[off + 1] * da * (1.0 - a)) / out_a))
+    buf[off + 2] = int(round((b * a + buf[off + 2] * da * (1.0 - a)) / out_a))
+    buf[off + 3] = int(round(out_a * 255.0))
 
-    Designed for minimal framebuffer decode time, zero visual box clutter, and a
-    seamless obsidian transition into Plymouth (#000000).
+
+def _fill_rounded_rect_rgba(
+    buf: bytearray,
+    w: int,
+    h: int,
+    x0: float,
+    y0: float,
+    x1: float,
+    y1: float,
+    radius: float,
+    color: tuple[int, int, int],
+    alpha: float = 1.0,
+) -> None:
+    cx = (x0 + x1) * 0.5
+    cy = (y0 + y1) * 0.5
+    hx = (x1 - x0) * 0.5
+    hy = (y1 - y0) * 0.5
+    r = min(radius, hx, hy)
+    ix0 = max(0, int(math.floor(x0 - 1.5)))
+    ix1 = min(w, int(math.ceil(x1 + 1.5)))
+    iy0 = max(0, int(math.floor(y0 - 1.5)))
+    iy1 = min(h, int(math.ceil(y1 + 1.5)))
+    cr, cg, cb = color
+    for y in range(iy0, iy1):
+        dy = abs((y + 0.5) - cy) - (hy - r)
+        for x in range(ix0, ix1):
+            dx = abs((x + 0.5) - cx) - (hx - r)
+            d = math.hypot(max(dx, 0.0), max(dy, 0.0)) + min(max(dx, dy), 0.0) - r
+            cov = max(0.0, min(1.0, 0.5 - d))
+            if cov > 0.0:
+                _grub_blend_rgba_px(buf, w, h, x, y, cr, cg, cb, alpha * cov)
+
+
+def _fill_circle_rgba(
+    buf: bytearray,
+    w: int,
+    h: int,
+    cx: float,
+    cy: float,
+    radius: float,
+    color: tuple[int, int, int],
+    alpha: float = 1.0,
+) -> None:
+    ix0 = max(0, int(math.floor(cx - radius - 1.5)))
+    ix1 = min(w, int(math.ceil(cx + radius + 1.5)))
+    iy0 = max(0, int(math.floor(cy - radius - 1.5)))
+    iy1 = min(h, int(math.ceil(cy + radius + 1.5)))
+    cr, cg, cb = color
+    for y in range(iy0, iy1):
+        for x in range(ix0, ix1):
+            d = math.hypot((x + 0.5) - cx, (y + 0.5) - cy) - radius
+            cov = max(0.0, min(1.0, 0.5 - d))
+            if cov > 0.0:
+                _grub_blend_rgba_px(buf, w, h, x, y, cr, cg, cb, alpha * cov)
+
+
+def _stroke_ring_rgba(
+    buf: bytearray,
+    w: int,
+    h: int,
+    cx: float,
+    cy: float,
+    radius: float,
+    thickness: float,
+    color: tuple[int, int, int],
+    alpha: float = 1.0,
+) -> None:
+    half_t = thickness * 0.5
+    ix0 = max(0, int(math.floor(cx - radius - half_t - 1.5)))
+    ix1 = min(w, int(math.ceil(cx + radius + half_t + 1.5)))
+    iy0 = max(0, int(math.floor(cy - radius - half_t - 1.5)))
+    iy1 = min(h, int(math.ceil(cy + radius + half_t + 1.5)))
+    cr, cg, cb = color
+    for y in range(iy0, iy1):
+        for x in range(ix0, ix1):
+            d = abs(math.hypot((x + 0.5) - cx, (y + 0.5) - cy) - radius) - half_t
+            cov = max(0.0, min(1.0, 0.5 - d))
+            if cov > 0.0:
+                _grub_blend_rgba_px(buf, w, h, x, y, cr, cg, cb, alpha * cov)
+
+
+def _stroke_segment_rgba(
+    buf: bytearray,
+    w: int,
+    h: int,
+    x0: float,
+    y0: float,
+    x1: float,
+    y1: float,
+    radius: float,
+    color: tuple[int, int, int],
+    alpha: float = 1.0,
+) -> None:
+    vx, vy = x1 - x0, y1 - y0
+    vlen2 = max(vx * vx + vy * vy, 1e-6)
+    ix0 = max(0, int(math.floor(min(x0, x1) - radius - 1.5)))
+    ix1 = min(w, int(math.ceil(max(x0, x1) + radius + 1.5)))
+    iy0 = max(0, int(math.floor(min(y0, y1) - radius - 1.5)))
+    iy1 = min(h, int(math.ceil(max(y0, y1) + radius + 1.5)))
+    cr, cg, cb = color
+    for y in range(iy0, iy1):
+        py = (y + 0.5) - y0
+        for x in range(ix0, ix1):
+            px = (x + 0.5) - x0
+            t = max(0.0, min(1.0, (px * vx + py * vy) / vlen2))
+            d = math.hypot(px - vx * t, py - vy * t) - radius
+            cov = max(0.0, min(1.0, 0.5 - d))
+            if cov > 0.0:
+                _grub_blend_rgba_px(buf, w, h, x, y, cr, cg, cb, alpha * cov)
+
+
+def _render_grub_os_icon(kind: str, size: int = 36) -> bytearray:
+    """Render crisp 36x36 RGBA boot-picker OS icons using pure-Python antialiased geometry."""
+    if kind == "nidoos":
+        return render_nidoos_badge_rgba(size)
+
+    # Cohesive obsidian tile base matching NidoOS badge silhouette
+    border_map = {
+        "windows": (56, 189, 248, 92),
+        "osx": (226, 232, 240, 82),
+        "ubuntu": (249, 115, 22, 92),
+        "fedora": (96, 165, 250, 92),
+        "debian": (251, 113, 133, 92),
+        "arch": (34, 211, 238, 92),
+        "recovery": (251, 191, 36, 95),
+        "safe": (251, 191, 36, 95),
+        "usb": (52, 211, 153, 95),
+        "uefi": (148, 163, 184, 88),
+        "back": (148, 163, 184, 88),
+    }
+    border = border_map.get(kind, (45, 212, 191, 86))
+    buf = _render_rounded_panel_rgba(
+        size,
+        size,
+        radius=size * 0.24,
+        fill_rgba=(15, 23, 38, 242),
+        border_rgba=border,
+        border_width=1.1,
+    )
+    s = float(size)
+
+    if kind == "windows":
+        # Clean 4-pane Windows 11 emblem
+        pad = s * 0.24
+        gap = max(2.0, s * 0.055)
+        cell = (s - 2.0 * pad - gap) * 0.5
+        r_pane = max(1.2, s * 0.04)
+        _fill_rounded_rect_rgba(buf, size, size, pad, pad, pad + cell, pad + cell, r_pane, (56, 189, 248), 0.98)
+        _fill_rounded_rect_rgba(buf, size, size, pad + cell + gap, pad, pad + 2 * cell + gap, pad + cell, r_pane, (56, 189, 248), 0.92)
+        _fill_rounded_rect_rgba(buf, size, size, pad, pad + cell + gap, pad + cell, pad + 2 * cell + gap, r_pane, (14, 165, 233), 0.92)
+        _fill_rounded_rect_rgba(buf, size, size, pad + cell + gap, pad + cell + gap, pad + 2 * cell + gap, pad + 2 * cell + gap, r_pane, (2, 132, 199), 0.96)
+    elif kind == "osx":
+        # Minimalist Apple-style geometric icon (clean silver emblem)
+        _fill_circle_rgba(buf, size, size, s * 0.44, s * 0.56, s * 0.19, (226, 232, 240), 0.96)
+        _fill_circle_rgba(buf, size, size, s * 0.57, s * 0.56, s * 0.18, (226, 232, 240), 0.96)
+        _fill_circle_rgba(buf, size, size, s * 0.50, s * 0.65, s * 0.15, (226, 232, 240), 0.96)
+        # Subtle right bite cutout matching tile background
+        _fill_circle_rgba(buf, size, size, s * 0.75, s * 0.52, s * 0.11, (15, 23, 38), 1.0)
+        # Crisp top leaf stroke
+        _stroke_segment_rgba(buf, size, size, s * 0.50, s * 0.34, s * 0.58, s * 0.24, s * 0.042, (203, 213, 225), 0.96)
+    elif kind == "ubuntu":
+        _stroke_ring_rgba(buf, size, size, s * 0.50, s * 0.50, s * 0.21, s * 0.075, (249, 115, 22), 0.96)
+        for deg in (0, 120, 240):
+            ang = math.radians(deg)
+            nx = s * 0.50 + math.cos(ang) * (s * 0.24)
+            ny = s * 0.50 + math.sin(ang) * (s * 0.24)
+            _fill_circle_rgba(buf, size, size, nx, ny, s * 0.078, (15, 23, 38), 1.0)
+            _fill_circle_rgba(buf, size, size, nx, ny, s * 0.056, (251, 146, 60), 0.98)
+    elif kind == "fedora":
+        _stroke_ring_rgba(buf, size, size, s * 0.44, s * 0.56, s * 0.14, s * 0.075, (96, 165, 250), 0.96)
+        _stroke_ring_rgba(buf, size, size, s * 0.58, s * 0.42, s * 0.14, s * 0.075, (147, 197, 253), 0.96)
+        _stroke_segment_rgba(buf, size, size, s * 0.51, s * 0.36, s * 0.51, s * 0.64, s * 0.042, (219, 234, 254), 0.95)
+    elif kind == "debian":
+        _stroke_ring_rgba(buf, size, size, s * 0.50, s * 0.50, s * 0.23, s * 0.07, (251, 113, 133), 0.96)
+        _stroke_ring_rgba(buf, size, size, s * 0.52, s * 0.48, s * 0.11, s * 0.06, (253, 164, 175), 0.96)
+    elif kind == "arch":
+        _stroke_segment_rgba(buf, size, size, s * 0.50, s * 0.24, s * 0.28, s * 0.74, s * 0.055, (34, 211, 238), 0.96)
+        _stroke_segment_rgba(buf, size, size, s * 0.50, s * 0.24, s * 0.72, s * 0.74, s * 0.055, (56, 189, 248), 0.96)
+        _stroke_segment_rgba(buf, size, size, s * 0.38, s * 0.58, s * 0.62, s * 0.58, s * 0.045, (103, 232, 249), 0.90)
+    elif kind == "recovery":
+        # Amber wrench/shield glyph for recovery & older kernels
+        _stroke_ring_rgba(buf, size, size, s * 0.50, s * 0.50, s * 0.23, s * 0.065, (251, 191, 36), 0.95)
+        _stroke_segment_rgba(buf, size, size, s * 0.50, s * 0.36, s * 0.50, s * 0.64, s * 0.048, (253, 224, 71), 0.98)
+        _stroke_segment_rgba(buf, size, size, s * 0.36, s * 0.50, s * 0.64, s * 0.50, s * 0.048, (253, 224, 71), 0.98)
+    elif kind == "safe":
+        # Amber display monitor glyph for Safe Graphics
+        _fill_rounded_rect_rgba(buf, size, size, s * 0.23, s * 0.27, s * 0.77, s * 0.62, s * 0.06, (251, 191, 36), 0.95)
+        _fill_rounded_rect_rgba(buf, size, size, s * 0.30, s * 0.34, s * 0.70, s * 0.55, s * 0.03, (15, 23, 38), 1.0)
+        _stroke_segment_rgba(buf, size, size, s * 0.50, s * 0.62, s * 0.50, s * 0.72, s * 0.045, (251, 191, 36), 0.95)
+        _stroke_segment_rgba(buf, size, size, s * 0.36, s * 0.73, s * 0.64, s * 0.73, s * 0.04, (251, 191, 36), 0.95)
+    elif kind == "usb":
+        # Emerald checkmark badge for USB integrity check
+        _stroke_ring_rgba(buf, size, size, s * 0.50, s * 0.50, s * 0.24, s * 0.06, (52, 211, 153), 0.95)
+        _stroke_segment_rgba(buf, size, size, s * 0.37, s * 0.52, s * 0.46, s * 0.61, s * 0.048, (110, 231, 183), 0.98)
+        _stroke_segment_rgba(buf, size, size, s * 0.46, s * 0.61, s * 0.64, s * 0.40, s * 0.048, (110, 231, 183), 0.98)
+    elif kind == "uefi":
+        # Slate-silver microchip icon for BIOS / UEFI Firmware
+        _fill_rounded_rect_rgba(buf, size, size, s * 0.31, s * 0.31, s * 0.69, s * 0.69, s * 0.07, (148, 163, 184), 0.92)
+        _fill_rounded_rect_rgba(buf, size, size, s * 0.40, s * 0.40, s * 0.60, s * 0.60, s * 0.04, (15, 23, 38), 1.0)
+        for frac in (0.39, 0.50, 0.61):
+            _stroke_segment_rgba(buf, size, size, s * frac, s * 0.21, s * frac, s * 0.29, s * 0.028, (203, 213, 225), 0.92)
+            _stroke_segment_rgba(buf, size, size, s * frac, s * 0.71, s * frac, s * 0.79, s * 0.028, (203, 213, 225), 0.92)
+            _stroke_segment_rgba(buf, size, size, s * 0.21, s * frac, s * 0.29, s * frac, s * 0.028, (203, 213, 225), 0.92)
+            _stroke_segment_rgba(buf, size, size, s * 0.71, s * frac, s * 0.79, s * frac, s * 0.028, (203, 213, 225), 0.92)
+    elif kind == "back":
+        # Clean left arrow to return to Simple Boot Picker
+        _stroke_segment_rgba(buf, size, size, s * 0.68, s * 0.50, s * 0.32, s * 0.50, s * 0.048, (226, 232, 240), 0.96)
+        _stroke_segment_rgba(buf, size, size, s * 0.46, s * 0.35, s * 0.32, s * 0.50, s * 0.048, (226, 232, 240), 0.96)
+        _stroke_segment_rgba(buf, size, size, s * 0.46, s * 0.65, s * 0.32, s * 0.50, s * 0.048, (226, 232, 240), 0.96)
+    else:
+        # Generic Linux / OS icon: clean teal-emerald kernel diamond + center dot
+        _stroke_segment_rgba(buf, size, size, s * 0.50, s * 0.24, s * 0.74, s * 0.50, s * 0.048, (45, 212, 191), 0.95)
+        _stroke_segment_rgba(buf, size, size, s * 0.74, s * 0.50, s * 0.50, s * 0.76, s * 0.048, (20, 184, 166), 0.95)
+        _stroke_segment_rgba(buf, size, size, s * 0.50, s * 0.76, s * 0.26, s * 0.50, s * 0.048, (20, 184, 166), 0.95)
+        _stroke_segment_rgba(buf, size, size, s * 0.26, s * 0.50, s * 0.50, s * 0.24, s * 0.048, (45, 212, 191), 0.95)
+        _fill_circle_rgba(buf, size, size, s * 0.50, s * 0.50, s * 0.085, (226, 232, 240), 0.95)
+
+    return buf
+
+
+def generate_grub_theme(theme_dir: Path, nido_version: str = "") -> list[Path]:
+    """Generate the NidoOS GRUB2 Icon Boot Picker theme ('Monolith Horizon').
+
+    Emits both the compact OS Icon Picker (`theme.txt`) and the secondary
+    Advanced & Recovery view (`theme-advanced.txt`, revealed on Esc / Shift),
+    plus crisp 36x36 RGBA OS icons under `icons/`.
     """
     theme_dir.mkdir(parents=True, exist_ok=True)
     generated: list[Path] = []
 
-    # 1. Background (1280x800 pure OLED obsidian + whisper diagonal Nido emerald/amber signature)
+    # 1. Background (1280x800 pure OLED obsidian + subtle centered emerald/amber zenith aura)
     w, h = 1280, 800
     bg = bytearray(b"\x04\x07\x0b" * (w * h))
 
-    # Subtle diagonal ambient bloom echoing the Nido logo crossbar (tight bounded loop, tiny PNG)
-    ax, ay = w * 0.16, h * 0.28
-    bx, by = w * 0.35, h * 0.68
-    vx, vy = bx - ax, by - ay
-    vlen2 = vx * vx + vy * vy
-    glow_r = 165.0
-    inv_gr = 1.0 / glow_r
-    y0_g = max(0, int(min(ay, by) - glow_r))
-    y1_g = min(h, int(max(ay, by) + glow_r) + 1)
-    x0_g = max(0, int(min(ax, bx) - glow_r))
-    x1_g = min(w, int(max(ax, bx) + glow_r) + 1)
+    # Centered subtle ambient halo behind the top emblem + picker stack
+    cx, cy = w * 0.50, h * 0.23
+    glow_rx, glow_ry = 340.0, 210.0
+    x0_g = max(0, int(cx - glow_rx))
+    x1_g = min(w, int(cx + glow_rx) + 1)
+    y0_g = max(0, int(cy - glow_ry))
+    y1_g = min(h, int(cy + glow_ry) + 1)
     for y in range(y0_g, y1_g):
-        py = y - ay
+        ny = (y - cy) / glow_ry
         row_off = y * w * 3
         for x in range(x0_g, x1_g):
-            px = x - ax
-            t = max(0.0, min(1.0, (px * vx + py * vy) / vlen2))
-            d = math.hypot(px - vx * t, py - vy * t)
-            if d >= glow_r:
+            nx = (x - cx) / glow_rx
+            d = math.hypot(nx, ny)
+            if d >= 1.0:
                 continue
-            f = 1.0 - d * inv_gr
-            a = 0.068 * f * f * f
-            cr = 16.0 + (245.0 - 16.0) * t
-            cg = 185.0 + (158.0 - 185.0) * t
-            cb = 129.0 + (11.0 - 129.0) * t
+            f = 1.0 - d
+            a = 0.075 * f * f * f
+            t = max(0.0, min(1.0, (nx + 1.0) * 0.5))
+            cr = 16.0 + (245.0 - 16.0) * t * 0.45
+            cg = 185.0 + (158.0 - 185.0) * t * 0.45
+            cb = 129.0 + (11.0 - 129.0) * t * 0.45
             off = row_off + x * 3
             bg[off] = min(255, int(bg[off] + (cr - bg[off]) * a))
             bg[off + 1] = min(255, int(bg[off + 1] + (cg - bg[off + 1]) * a))
             bg[off + 2] = min(255, int(bg[off + 2] + (cb - bg[off + 2]) * a))
 
-    # Architectural 1px vertical hairline divider anchoring asymmetric split (x = 36%)
-    div_x = int(w * 0.36)
-    div_y0 = int(h * 0.33)
-    div_y1 = int(h * 0.67)
-    div_span = max(div_y1 - div_y0, 1)
-    for y in range(div_y0, div_y1):
-        t = (y - div_y0) / div_span
-        env = math.sin(math.pi * t)
-        a = 0.42 * env
-        if t < 0.5:
-            u = t * 2.0
-            cr, cg, cb = 20 + (148 - 20) * u, 184 + (163 - 184) * u, 166 + (184 - 166) * u
-        else:
-            u = (t - 0.5) * 2.0
-            cr, cg, cb = 148 + (251 - 148) * u, 163 + (191 - 163) * u, 184 + (36 - 184) * u
-        off = (y * w + div_x) * 3
-        bg[off] = int(bg[off] * (1.0 - a) + cr * a)
-        bg[off + 1] = int(bg[off + 1] * (1.0 - a) + cg * a)
-        bg[off + 2] = int(bg[off + 2] * (1.0 - a) + cb * a)
-
-    # Micro top-left Nido signature dot triad (emerald + amber + silver-slate)
-    draw_disc(bg, w, h, w * 0.19 + 4.0, h * 0.12, 2.2, (52, 211, 153), 0.78)
-    draw_disc(bg, w, h, w * 0.19 + 14.0, h * 0.12, 2.2, (251, 191, 36), 0.78)
-    draw_disc(bg, w, h, w * 0.19 + 24.0, h * 0.12, 2.2, (226, 232, 240), 0.52)
+    # Micro top-center Nido signature dot triad (emerald + amber + silver-slate)
+    draw_disc(bg, w, h, w * 0.50 - 10.0, h * 0.11, 2.2, (52, 211, 153), 0.78)
+    draw_disc(bg, w, h, w * 0.50, h * 0.11, 2.2, (251, 191, 36), 0.78)
+    draw_disc(bg, w, h, w * 0.50 + 10.0, h * 0.11, 2.2, (226, 232, 240), 0.52)
 
     p_bg = theme_dir / "background.png"
     write_rgb_png(p_bg, w, h, bg)
     generated.append(p_bg)
 
-    # 2. Compact NidoOS emblem badge (72x72 RGBA — crisp & fast decode)
+    # 2. Compact NidoOS emblem badge (64x64 RGBA — crisp & fast decode)
     p_logo = theme_dir / "logo.png"
-    write_rgba_png(p_logo, 72, 72, render_nidoos_badge_rgba(72))
+    write_rgba_png(p_logo, 64, 64, render_nidoos_badge_rgba(64))
     generated.append(p_logo)
+
+    # 2b. Crisp 36x36 OS & utility icons for GRUB2 `--class` icon picker
+    icons_dir = theme_dir / "icons"
+    icons_dir.mkdir(parents=True, exist_ok=True)
+    icon_specs = (
+        ("nidoos", ("nidoos",)),
+        ("windows", ("windows",)),
+        ("osx", ("osx", "darwin", "macos")),
+        ("ubuntu", ("ubuntu",)),
+        ("fedora", ("fedora",)),
+        ("debian", ("debian",)),
+        ("arch", ("arch",)),
+        ("linux", ("gnu-linux", "linux", "os")),
+        ("recovery", ("recovery",)),
+        ("safe", ("safe",)),
+        ("usb", ("usb",)),
+        ("uefi", ("uefi", "efi")),
+        ("back", ("back",)),
+    )
+    for icon_kind, class_names in icon_specs:
+        rgba = _render_grub_os_icon(icon_kind, 36)
+        for cls_name in class_names:
+            p_ic = icons_dir / f"{cls_name}.png"
+            write_rgba_png(p_ic, 36, 36, rgba)
+            generated.append(p_ic)
 
     # 3. Transparent borderless 9-slice for floating boot menu (zero clunky card box)
     generated.extend(
@@ -1383,10 +1619,10 @@ def generate_grub_theme(theme_dir: Path, nido_version: str = "") -> list[Path]:
         )
     )
 
-    # 6. Swiss-editorial asymmetric GRUB2 theme.txt (pure ASCII for 100% firmware font safety)
+    # 6. Primary Minimal Icon Boot Picker theme.txt (pure ASCII for 100% firmware font safety)
     ver_clean = nido_version.strip()
-    sub_line = f"v{ver_clean}" if ver_clean else "LTS"
-    theme_txt = f"""# NidoOS Monolith Horizon — Ultra-Minimal GRUB2 Theme
+    brand_sub = f"NidoOS {ver_clean}" if ver_clean else "NidoOS"
+    theme_txt = f"""# NidoOS Monolith Horizon — Minimal Icon Boot Picker
 title-text: ""
 desktop-color: "#04070B"
 desktop-image: "background.png"
@@ -1400,63 +1636,57 @@ terminal-height: "76%"
 terminal-border: "12"
 terminal-box: "terminal_*.png"
 
-# Left monolith: crest + bare wordmark
+# Centered NidoOS crest & clean wordmark
 + image {{
-  left = 19%
-  top = 38%
-  width = 72
-  height = 72
+  left = 50%-32
+  top = 17%
+  width = 64
+  height = 64
   file = "logo.png"
 }}
 
 + label {{
-  left = 19%
-  top = 50%
-  width = 15%
+  left = 0%
+  top = 28%
+  width = 100%
   height = 28
-  align = "left"
+  align = "center"
+  font = "NidoUI Regular 20"
   color = "#F8FAFC"
-  text = "NidoOS"
+  text = "{brand_sub}"
 }}
 
-+ label {{
-  left = 19%
-  top = 54%
-  width = 15%
-  height = 20
-  align = "left"
-  color = "#64748B"
-  text = "{sub_line}"
-}}
-
-# Right floating borderless boot entries
+# Compact centered OS icon picker (shows only primary OS choices)
 + boot_menu {{
-  left = 41%
-  top = 36%
-  width = 43%
-  height = 33%
+  left = 30%
+  top = 37%
+  width = 40%
+  height = 38%
   menu_pixmap_style = "menu_*.png"
-  item_color = "#7C8EA3"
+  item_font = "NidoUI Regular 20"
+  selected_item_font = "NidoUI Regular 20"
+  item_color = "#94A3B8"
   selected_item_color = "#FFFFFF"
   selected_item_pixmap_style = "select_*.png"
-  item_height = 44
-  item_padding = 18
+  item_height = 56
+  item_padding = 14
   item_spacing = 10
-  icon_width = 0
-  icon_height = 0
-  item_icon_space = 0
+  icon_width = 36
+  icon_height = 36
+  item_icon_space = 18
   scrollbar = false
 }}
 
-# Whisper-quiet keyboard hint aligned to menu column
+# Whisper-quiet keyboard hint (Esc reveals Advanced & Recovery)
 + label {{
-  left = 41%
-  top = 72%
-  width = 43%
-  height = 20
-  align = "left"
-  color = "#475569"
-  text = "Enter  boot   /   Up Down  select   /   E  edit"
+  left = 0%
+  top = 83%
+  width = 100%
+  height = 22
+  align = "center"
+  font = "NidoUI Regular 14"
+  color = "#64748B"
+  text = "Enter  Boot     Up/Down  Select     Esc  Advanced"
 }}
 
 # Razor-thin 3px bottom-edge timeout glide bar (zero box clutter)
@@ -1474,6 +1704,78 @@ terminal-box: "terminal_*.png"
     p_theme = theme_dir / "theme.txt"
     p_theme.write_text(theme_txt, encoding="utf-8")
     generated.append(p_theme)
+
+    # 7. Secondary Advanced & Recovery theme (revealed only on Esc / Shift / recordfail / 1-shot reboot)
+    adv_theme_txt = f"""# NidoOS Monolith Horizon — Advanced & Recovery Boot Menu
+title-text: ""
+desktop-color: "#04070B"
+desktop-image: "background.png"
+desktop-image-scale-method: "crop"
+desktop-image-h-align: "center"
+desktop-image-v-align: "center"
+terminal-left: "10%"
+terminal-top: "12%"
+terminal-width: "80%"
+terminal-height: "76%"
+terminal-border: "12"
+terminal-box: "terminal_*.png"
+
+# Centered crest + clear amber Advanced & Recovery header
++ image {{
+  left = 50%-28
+  top = 12%
+  width = 56
+  height = 56
+  file = "logo.png"
+}}
+
++ label {{
+  left = 0%
+  top = 22%
+  width = 100%
+  height = 26
+  align = "center"
+  font = "NidoUI Regular 20"
+  color = "#FBBF24"
+  text = "{brand_sub}  -  Advanced & Recovery"
+}}
+
+# Full recovery, older kernels & firmware menu
++ boot_menu {{
+  left = 22%
+  top = 29%
+  width = 56%
+  height = 50%
+  menu_pixmap_style = "menu_*.png"
+  item_font = "NidoUI Regular 16"
+  selected_item_font = "NidoUI Regular 16"
+  item_color = "#94A3B8"
+  selected_item_color = "#FFFFFF"
+  selected_item_pixmap_style = "select_*.png"
+  item_height = 46
+  item_padding = 12
+  item_spacing = 6
+  icon_width = 28
+  icon_height = 28
+  item_icon_space = 14
+  scrollbar = true
+}}
+
+# Keyboard hint for Advanced & Recovery screen
++ label {{
+  left = 0%
+  top = 84%
+  width = 100%
+  height = 22
+  align = "center"
+  font = "NidoUI Regular 14"
+  color = "#64748B"
+  text = "Enter  Boot     E  Edit     C  Console     B  Back to Picker"
+}}
+"""
+    p_adv_theme = theme_dir / "theme-advanced.txt"
+    p_adv_theme.write_text(adv_theme_txt, encoding="utf-8")
+    generated.append(p_adv_theme)
     return generated
 
 
@@ -1510,7 +1812,9 @@ def generate_hub_icons(hicolor_dir: Path) -> list[Path]:
 
 
 def generate_desktop_icons(hicolor_dir: Path) -> list[Path]:
-    """Generate monochrome desktop top-bar symbolic icons into hicolor icon theme."""
+    """Generate monochrome desktop top-bar symbolic icons and preinstalled app icons into hicolor icon theme."""
+    import base64
+
     generated: list[Path] = []
     symbolic_map = {
         "nidobox-symbolic.svg": NIDOBOX_SYMBOLIC_SVG,
@@ -1525,6 +1829,14 @@ def generate_desktop_icons(hicolor_dir: Path) -> list[Path]:
             icon_path.parent.mkdir(parents=True, exist_ok=True)
             icon_path.write_text(svg_body, encoding="utf-8")
             generated.append(icon_path)
+    edu_b64 = Path(__file__).resolve().with_name("edutype_icon.b64")
+    if edu_b64.is_file():
+        edu_png_bytes = base64.b64decode(edu_b64.read_text(encoding="ascii"))
+        if edu_png_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
+            edu_icon_path = hicolor_dir / "192x192" / "apps" / "nido-webapp-edutype.png"
+            edu_icon_path.parent.mkdir(parents=True, exist_ok=True)
+            edu_icon_path.write_bytes(edu_png_bytes)
+            generated.append(edu_icon_path)
     return generated
 
 

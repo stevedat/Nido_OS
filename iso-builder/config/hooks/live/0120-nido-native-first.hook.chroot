@@ -134,6 +134,9 @@ Unattended-Upgrade::Allowed-Origins {
   // main suite and are NOT auto-installed; publish security builds into
   // dists/${distro_codename}-security for unattended rollout.
   "Ubuntu-Nido:${distro_codename}-security";
+  // Upstream Brave Browser channel (Origin: Brave Software, Suite: stable)
+  // so Chromium/Brave CVE security fixes roll out automatically.
+  "Brave Software:stable";
 };
 UNATT
 chmod 0644 /usr/share/ubuntu-nido/51nidoos-unattended-upgrades.conf

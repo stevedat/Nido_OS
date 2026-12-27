@@ -320,6 +320,36 @@ CASPERDROP
       ln -snf /usr/lib/systemd/system/nido-broadcom-wl-detect.service \
         /etc/systemd/system/multi-user.target.wants/nido-broadcom-wl-detect.service
     fi
+    # Live ISO layer ONLY (minimal.standard.live.squashfs; never copied to /target):
+    # Prevent background APT/fwupd/fstrim timers from downloading/unpacking gigabytes
+    # of upgrades into the RAM-backed Live overlay (/cow tmpfs) during Wi-Fi sessions,
+    # and disable on-disk APT binary cache writes so Curtin host-side `apt-cache pkgnames`
+    # never hits ENOSPC (28: No space left on device / IO Error saving source cache).
+    mkdir -p /etc/systemd/system /etc/apt/apt.conf.d
+    for live_mask_unit in \
+      apt-daily.timer \
+      apt-daily.service \
+      apt-daily-upgrade.timer \
+      apt-daily-upgrade.service \
+      unattended-upgrades.service \
+      fwupd-refresh.timer \
+      fwupd-refresh.service \
+      fstrim.timer \
+      fstrim.service; do
+      ln -snf /dev/null "/etc/systemd/system/${live_mask_unit}"
+    done
+    cat > /etc/apt/apt.conf.d/99-nido-live-nocache <<LIVENOCACHE
+// NidoOS Live ISO only (minimal.standard.live.squashfs; never installed to /target).
+// Prevents background APT periodic jobs and binary cache writes from filling Live tmpfs.
+APT::Periodic::Enable "0";
+APT::Periodic::Update-Package-Lists "0";
+APT::Periodic::Download-Upgradeable-Packages "0";
+APT::Periodic::Unattended-Upgrade "0";
+Dir::Cache::pkgcache "";
+Dir::Cache::srcpkgcache "";
+LIVENOCACHE
+    chmod 0644 /etc/apt/apt.conf.d/99-nido-live-nocache
+    rm -f /var/cache/apt/*.bin
     for inst_desk in /var/lib/snapd/desktop/applications/ubuntu-desktop-bootstrap*.desktop; do
       if [ -f "$inst_desk" ]; then
         sed -i \
@@ -356,6 +386,13 @@ CASPERDROP
       fi
     fi
     apt-get check
+    rm -f /var/cache/apt/*.bin
+    test -f /etc/apt/apt.conf.d/99-nido-live-nocache
+    grep -q "^APT::Periodic::Enable \"0\";\$" /etc/apt/apt.conf.d/99-nido-live-nocache
+    grep -q "^Dir::Cache::srcpkgcache \"\";\$" /etc/apt/apt.conf.d/99-nido-live-nocache
+    test "$(readlink /etc/systemd/system/apt-daily.timer 2>/dev/null || true)" = "/dev/null"
+    test "$(readlink /etc/systemd/system/apt-daily-upgrade.timer 2>/dev/null || true)" = "/dev/null"
+    test "$(readlink /etc/systemd/system/unattended-upgrades.service 2>/dev/null || true)" = "/dev/null"
     test -x /sbin/init
     test -f /etc/fonts/conf.d/52-ubuntu-nido-vietnamese.conf
     test -f /usr/share/fonts/truetype/be-vietnam-pro/BeVietnamPro-Regular.ttf

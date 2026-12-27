@@ -627,6 +627,15 @@ check_vi(\"/usr/share/fonts/truetype/noto/NotoMono-Regular.ttf\")"
     test -f /etc/udev/rules.d/60-nido-io-scheduler.rules
     test -f /etc/default/grub.d/60-nidoos.cfg
     test -f /etc/default/grub.d/zz-nidoos-kdump-guard.cfg
+    test -x /etc/grub.d/09_nido_picker
+    test -x /etc/grub.d/95_nido_picker_sync
+    test -x /usr/libexec/ubuntu-nido/nido-boot-picker
+    /usr/libexec/ubuntu-nido/nido-boot-picker --self-test >/dev/null
+    test -x /usr/bin/nido-boot-ctl
+    test -f /usr/share/grub/themes/nidoos/theme.txt
+    test -L /usr/share/distro-info/nidoos.csv
+    dpkg -s os-prober >/dev/null 2>&1
+    dpkg -s python3-nautilus >/dev/null 2>&1
     dpkg -s earlyoom >/dev/null 2>&1
     dpkg -s systemd-zram-generator >/dev/null 2>&1
     grep -q "^Prompt=never$" /etc/update-manager/release-upgrades

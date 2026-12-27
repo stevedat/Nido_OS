@@ -20,8 +20,14 @@ fi
 
 if [ -n "$LOGO_SRC" ] && [ -f "$LOGO_SRC" ]; then
   cp -f "$LOGO_SRC" /usr/share/pixmaps/nidoos-logo.png
+  chmod 0644 /usr/share/pixmaps/nidoos-logo.png
+fi
+if [ -f "/usr/share/pixmaps/nidoos-logo-text-dark.png" ]; then
+  cp -f "/usr/share/pixmaps/nidoos-logo-text-dark.png" "$THEME_DIR/watermark.png"
+  chmod 0644 "$THEME_DIR/watermark.png"
+elif [ -n "$LOGO_SRC" ] && [ -f "$LOGO_SRC" ]; then
   cp -f "$LOGO_SRC" "$THEME_DIR/watermark.png"
-  chmod 0644 /usr/share/pixmaps/nidoos-logo.png "$THEME_DIR/watermark.png"
+  chmod 0644 "$THEME_DIR/watermark.png"
 fi
 
 # Permanently divert & replace upstream Ubuntu Plymouth logos so neither Live boot
@@ -161,10 +167,13 @@ TPLY
   divert_and_replace_file "${THEME_DIR}/nidoos-text.plymouth" "/usr/share/plymouth/themes/ubuntu-text/ubuntu-text.plymouth"
 fi
 
-# Reuse smooth spinner animation frames if installed; fall back to static emblem
+# Reuse smooth spinner animation & LUKS dialog assets if installed; fall back to static emblem
 if [ -d /usr/share/plymouth/themes/spinner ] && ls /usr/share/plymouth/themes/spinner/animation-*.png >/dev/null 2>&1; then
   cp -f /usr/share/plymouth/themes/spinner/animation-*.png "$THEME_DIR/" 2>/dev/null || true
   cp -f /usr/share/plymouth/themes/spinner/throbber-*.png "$THEME_DIR/" 2>/dev/null || true
+  for _dlg_png in bullet.png entry.png lock.png capslock.png keyboard.png keymap-render.png; do
+    [ -f "/usr/share/plymouth/themes/spinner/${_dlg_png}" ] && cp -f "/usr/share/plymouth/themes/spinner/${_dlg_png}" "$THEME_DIR/" 2>/dev/null || true
+  done
 elif [ -f "$THEME_DIR/watermark.png" ]; then
   for i in $(seq 1 36); do
     frame=$(printf 'animation-%04d.png' "$i")
@@ -179,44 +188,48 @@ fi
 cat > "$THEME_DIR/nidoos.plymouth" <<'PLY'
 [Plymouth Theme]
 Name=NidoOS
-Description=NidoOS AI-Native Desktop boot splash
+Description=NidoOS Calm Boot Splash
 ModuleName=two-step
 
 [two-step]
 Font=Be Vietnam Pro 12
-TitleFont=Be Vietnam Pro Light 30
+TitleFont=Be Vietnam Pro Light 24
 ImageDir=/usr/share/plymouth/themes/nidoos
 DialogHorizontalAlignment=.5
-DialogVerticalAlignment=.382
+DialogVerticalAlignment=.62
 TitleHorizontalAlignment=.5
-TitleVerticalAlignment=.382
+TitleVerticalAlignment=.54
 HorizontalAlignment=.5
-VerticalAlignment=.5
+VerticalAlignment=.62
 WatermarkHorizontalAlignment=.5
-WatermarkVerticalAlignment=.82
+WatermarkVerticalAlignment=.38
 Transition=none
 TransitionDuration=0.0
-BackgroundStartColor=0x000000
-BackgroundEndColor=0x000000
-ProgressBarBackgroundColor=0x0f172a
+UseFirmwareBackground=false
+BackgroundStartColor=0x0b1117
+BackgroundEndColor=0x0b1117
+ProgressBarBackgroundColor=0x1e293b
 ProgressBarForegroundColor=0x14b8a6
-MessageBelowAnimation=true
+MessageBelowAnimation=false
 
 [boot-up]
 UseEndAnimation=false
+SuppressMessages=true
 
 [shutdown]
 UseEndAnimation=false
+SuppressMessages=true
 
 [reboot]
 UseEndAnimation=false
+SuppressMessages=true
 
 [updates]
 SuppressMessages=true
 ProgressBarShowPercentComplete=true
 UseProgressBar=true
-Title=Updating NidoOS...
-SubTitle=Please do not turn off your computer
+Title=Đang cập nhật NidoOS...
+SubTitle=Vui lòng không tắt máy tính
 PLY
 
 cat > /etc/plymouth/plymouthd.conf <<'PCONF'

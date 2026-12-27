@@ -1,0 +1,174 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "version": "1.0.0",
+  "brand": "NidoOS",
+  "themeName": "Nido Calm Shell — Obsidian & Jade Glass",
+  "editorialLineage": "Calm Neutral Canvas + Hairline Cards + Single Brand Accent",
+  "forbiddenColors": [
+    "#E95420"
+  ],
+  "typography": {
+    "display": "Be Vietnam Pro",
+    "ui": "Be Vietnam Pro",
+    "monoDesktop": "Noto Mono",
+    "monoWeb": "JetBrains Mono",
+    "numericFeatures": "tnum"
+  },
+  "radiiPx": {
+    "pill": 999,
+    "modal": 14,
+    "card": 12,
+    "control": 10,
+    "dot": 6
+  },
+  "shell": {
+    "dark": {
+      "bgCanvas": "#0B1117",
+      "bgSurface": "#121B24",
+      "bgRaised": "#192531",
+      "borderRim": "rgba(215, 234, 230, 0.09)",
+      "borderRimStrong": "rgba(215, 234, 230, 0.16)",
+      "accentPrimary": "#14B8A6",
+      "accentFill": "#0D9488",
+      "textPrimary": "#EDF3F2",
+      "textSecondary": "#8FA5A3",
+      "statusOk": "#34D399",
+      "statusWarn": "#FBBF24",
+      "statusDanger": "#F87171"
+    },
+    "light": {
+      "bgCanvas": "#EFF4F3",
+      "bgSurface": "#FFFFFF",
+      "bgRaised": "#E3ECEA",
+      "borderRim": "rgba(11, 17, 23, 0.08)",
+      "accentPrimary": "#0D9488",
+      "textPrimary": "#0E1A1E",
+      "textSecondary": "#4D6466"
+    }
+  },
+  "gtk4LightSurfaces": {
+    "--window-bg-color": "#E8EEEC",
+    "--headerbar-bg-color": "#DFE6E4",
+    "--headerbar-backdrop-color": "#E5ECEA",
+    "--headerbar-border-color": "rgba(15, 23, 42, 0.10)",
+    "--sidebar-bg-color": "#DCE3E1",
+    "--sidebar-backdrop-color": "#E3EAE8",
+    "--secondary-sidebar-bg-color": "#E2E8E6",
+    "--secondary-sidebar-backdrop-color": "#E7EDEB",
+    "--view-bg-color": "#F2F5F4",
+    "--card-bg-color": "#F4F7F6",
+    "--card-shade-color": "rgba(15, 23, 42, 0.08)",
+    "--dialog-bg-color": "#EDF1F0",
+    "--popover-bg-color": "#F4F7F6",
+    "--thumbnail-bg-color": "#F2F5F4",
+    "--shade-color": "rgba(15, 23, 42, 0.08)"
+  },
+  "accents": {
+    "jade": {
+      "labelVi": "Ngọc bích",
+      "labelEn": "Jade",
+      "gnomeAccent": "teal",
+      "yaruBase": "Yaru-prussiangreen",
+      "nidoIconBase": "NidoOS-Jade",
+      "accentBgDark": "#0D9488",
+      "accentBgLight": "#0D9488",
+      "accentFgDark": "#FFFFFF",
+      "accentFgLight": "#FFFFFF",
+      "accentTextDark": "#2DD4BF",
+      "accentTextLight": "#0F766E",
+      "swatch": "#14B8A6",
+      "tintedTextDark": "#D6F5F0",
+      "tintedTextLight": "#0B3330"
+    },
+    "amber": {
+      "labelVi": "Hổ phách",
+      "labelEn": "Amber",
+      "gnomeAccent": "yellow",
+      "yaruBase": "Yaru-yellow",
+      "nidoIconBase": "NidoOS-Amber",
+      "accentBgDark": "#D97706",
+      "accentBgLight": "#B45309",
+      "accentFgDark": "#FFFFFF",
+      "accentFgLight": "#FFFFFF",
+      "accentTextDark": "#FBBF24",
+      "accentTextLight": "#92400E",
+      "swatch": "#F59E0B",
+      "tintedTextDark": "#FDECC8",
+      "tintedTextLight": "#3B2308"
+    },
+    "slate": {
+      "labelVi": "Khói bạc",
+      "labelEn": "Slate",
+      "gnomeAccent": "slate",
+      "yaruBase": "Yaru-blue",
+      "nidoIconBase": "NidoOS-Slate",
+      "accentBgDark": "#475569",
+      "accentBgLight": "#334155",
+      "accentFgDark": "#F8FAFC",
+      "accentFgLight": "#FFFFFF",
+      "accentTextDark": "#CBD5E1",
+      "accentTextLight": "#334155",
+      "swatch": "#94A3B8",
+      "tintedTextDark": "#E2E8F0",
+      "tintedTextLight": "#1B2838"
+    }
+  },
+  "textTones": {
+    "default": {
+      "labelVi": "Dịu mắt",
+      "labelEn": "Calm",
+      "fgDark": "",
+      "fgLight": "#15202B"
+    },
+    "crisp": {
+      "labelVi": "Sắc nét",
+      "labelEn": "Crisp",
+      "fgDark": "#FFFFFF",
+      "fgLight": "#090F17"
+    },
+    "warm": {
+      "labelVi": "Ấm áp",
+      "labelEn": "Warm",
+      "fgDark": "#F5EFE4",
+      "fgLight": "#292117"
+    },
+    "tinted": {
+      "labelVi": "Theo màu nhấn",
+      "labelEn": "Accent tint",
+      "fgDark": "",
+      "fgLight": ""
+    }
+  },
+  "web": {
+    "light": {
+      "bg": "#F6F7F5",
+      "bandTint": "#EDF2EF",
+      "editorialPaper": "#F8F7F2",
+      "surface": "#FFFFFF",
+      "ink": "#121917",
+      "inkSoft": "#566560",
+      "accent": "#0F766E",
+      "accentHover": "#0C5F58",
+      "accentInk": "#FFFFFF"
+    },
+    "dark": {
+      "bg": "#0D1211",
+      "bandTint": "#111816",
+      "surface": "#151C1A",
+      "ink": "#EDF2EF",
+      "inkSoft": "#96A8A2",
+      "accent": "#2DD4BF",
+      "accentHover": "#5EEAD4",
+      "accentInk": "#071412"
+    }
+  },
+  "ecosystemCompanion": {
+    "senboard": {
+      "charcoalTeal": "#0B4D43",
+      "deepTeal": "#073A35",
+      "softMint": "#A7E7C8",
+      "editorialPaper": "#F8F7F2",
+      "darkCanvas": "#0D1917"
+    }
+  }
+}

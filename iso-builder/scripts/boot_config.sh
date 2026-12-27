@@ -50,6 +50,27 @@ step_boot_config() {
     done
   fi
 
+  # Optional crisp anti-aliased UI fonts for GRUB2 Icon Picker when grub-mkfont is available
+  if command -v grub-mkfont >/dev/null 2>&1 && [ -d "$iso_dir/boot/grub/themes/nidoos" ]; then
+    local ttf_src=""
+    local cand_ttf
+    for cand_ttf in \
+      "$SCRIPT_DIR/config/includes.chroot/usr/share/fonts/truetype/be-vietnam-pro/BeVietnamPro-Medium.ttf" \
+      /usr/share/fonts/truetype/be-vietnam-pro/BeVietnamPro-Medium.ttf \
+      /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf \
+      /usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf; do
+      if [ -f "$cand_ttf" ]; then
+        ttf_src="$cand_ttf"
+        break
+      fi
+    done
+    if [ -n "$ttf_src" ]; then
+      grub-mkfont -s 20 -n "NidoUI" -o "$iso_dir/boot/grub/themes/nidoos/nido-ui-20.pf2" "$ttf_src" >/dev/null 2>&1 || true
+      grub-mkfont -s 16 -n "NidoUI" -o "$iso_dir/boot/grub/themes/nidoos/nido-ui-16.pf2" "$ttf_src" >/dev/null 2>&1 || true
+      grub-mkfont -s 14 -n "NidoUI" -o "$iso_dir/boot/grub/themes/nidoos/nido-ui-14.pf2" "$ttf_src" >/dev/null 2>&1 || true
+    fi
+  fi
+
   if [ -f "$iso_dir/.disk/info" ]; then
     # Ubuntu Desktop's ubuntu-desktop-bootstrap (ProductInfo) expects canonical
     # "<Name> <UbuntuVersion> LTS \"<Codename>\" - Release <Arch> (<YYYYMMDD>)" format.
@@ -107,6 +128,11 @@ raw = re.sub(
     "",
     raw,
 )
+raw = re.sub(
+    r"(?ms)^# BEGIN NIDOOS BACK TO PICKER ENTRY\n.*?^# END NIDOOS BACK TO PICKER ENTRY\n*",
+    "",
+    raw,
+)
 
 # Drop noisy OEM install menuentry blocks on ISO boot menus (unneeded clutter)
 if cfg_path.suffix == ".cfg" and cfg_path.name in ("grub.cfg", "loopback.cfg"):
@@ -115,6 +141,12 @@ if cfg_path.suffix == ".cfg" and cfg_path.name in ("grub.cfg", "loopback.cfg"):
         "",
         raw,
     )
+
+def _ensure_menu_class(menu_line: str, cls_name: str) -> str:
+    if "--class " in menu_line or "{" not in menu_line:
+        return menu_line
+    head, tail = menu_line.split("{", 1)
+    return f"{head.rstrip()} --class {cls_name} {{{tail}"
 
 out_lines: list[str] = []
 for line in raw.splitlines():
@@ -158,26 +190,45 @@ for line in raw.splitlines():
             _brand_repl,
             norm,
         )
+        if is_main_grub and stripped.lower().startswith("menuentry"):
+            l_low = line.lower()
+            if brand_title.lower() in l_low:
+                line = _ensure_menu_class(line, "nidoos")
+            elif "safe graphics" in l_low:
+                line = _ensure_menu_class(line, "safe")
+            elif "verify usb" in l_low:
+                line = _ensure_menu_class(line, "usb")
+            elif "uefi firmware" in l_low:
+                line = _ensure_menu_class(line, "uefi")
+            elif "memory test" in l_low:
+                line = _ensure_menu_class(line, "recovery")
+            elif "existing drive" in l_low:
+                line = _ensure_menu_class(line, "os")
     elif low.startswith(("linux ", "linux\t", "linuxefi ", "linuxefi\t", "append ", "append\t")) and (
         "/casper/vmlinuz" in line or "boot=casper" in line
     ):
         if is_debug:
             indent = line[: len(line) - len(stripped)]
             cleaned = re.sub(
-                r"(?<!\S)(?:quiet|splash|loglevel=3|rd\.udev\.log_level=3|systemd\.show_status=false|rd\.systemd\.show_status=false|vt\.global_cursor_default=0)(?!\S)",
+                r"(?<!\S)(?:quiet|splash|loglevel=[0-7]|udev\.log_level=[0-7]|rd\.udev\.log_level=[0-7]|systemd\.show_status=false|rd\.systemd\.show_status=false|vt\.global_cursor_default=0|plymouth\.ignore-serial-consoles)(?!\S)",
                 "",
                 stripped,
             )
             cleaned = re.sub(r" {2,}", " ", cleaned).strip()
             line = f"{indent}{cleaned}"
         else:
+            line = re.sub(r"(?<!\S)(?:loglevel=3|udev\.log_level=3|rd\.udev\.log_level=3)(?!\S)\s*", "", line)
             for quiet_arg in (
+                "quiet",
+                "splash",
                 "fsck.mode=skip",
-                "loglevel=3",
-                "rd.udev.log_level=3",
+                "loglevel=0",
+                "udev.log_level=0",
+                "rd.udev.log_level=0",
                 "systemd.show_status=false",
                 "rd.systemd.show_status=false",
                 "vt.global_cursor_default=0",
+                "plymouth.ignore-serial-consoles",
             ):
                 if not re.search(rf"(?<!\S){re.escape(quiet_arg)}(?!\S)", line):
                     if re.search(r"(?<!\S)---(?=\s|$)", line):
@@ -195,6 +246,27 @@ for line in raw.splitlines():
 body = "\n".join(out_lines).lstrip("\n")
 
 if is_main_grub:
+    # Extract primary "Start NidoOS ..." menuentry block to power the ultra-clean Live Icon Picker
+    primary_match = re.search(
+        rf'(?ms)^[ \t]*menuentry[ \t]+["\']{re.escape(brand_title)}["\'][^\{{\n]*\{{.*?\n[ \t]*\}}',
+        body,
+    )
+    picker_cfg_path = cfg_path.parent / "nido-live-picker.cfg"
+    if primary_match is not None:
+        primary_block = primary_match.group(0).strip()
+        picker_cfg = (
+            "# NidoOS Live Simple Icon Boot Picker (press Esc for Safe Graphics, USB Verify & UEFI)\n"
+            "set default=0\n"
+            "set timeout_style=menu\n"
+            "set timeout=4\n"
+            "if [ -f /boot/grub/themes/nidoos/theme.txt ]; then\n"
+            "  set theme=/boot/grub/themes/nidoos/theme.txt\n"
+            "  export theme\n"
+            "fi\n\n"
+            f"{primary_block}\n"
+        )
+        picker_cfg_path.write_text(picker_cfg, encoding="utf-8")
+
     theme_block = (
         "# BEGIN NIDOOS GRUB THEME\n"
         "set timeout_style=menu\n"
@@ -211,8 +283,13 @@ if is_main_grub:
         "elif loadfont /boot/grub/font.pf2 ; then\n"
         "  set nido_font_ok=1\n"
         "fi\n"
+        "for _nido_pf2 in /boot/grub/themes/nidoos/nido-ui-20.pf2 /boot/grub/themes/nidoos/nido-ui-16.pf2 /boot/grub/themes/nidoos/nido-ui-14.pf2 ; do\n"
+        "  if [ -f \"$_nido_pf2\" ]; then\n"
+        "    loadfont \"$_nido_pf2\"\n"
+        "  fi\n"
+        "done\n"
         "if [ \"$nido_font_ok\" = \"1\" ]; then\n"
-        "  set gfxmode=auto\n"
+        "  set gfxmode=1920x1080x32,1920x1080,1440x900,1280x800,auto\n"
         "  set gfxpayload=keep\n"
         "  insmod efi_gop\n"
         "  if [ \"$grub_cpu\" != \"arm64\" ]; then\n"
@@ -230,12 +307,31 @@ if is_main_grub:
         "    background_image /boot/grub/splash.png\n"
         "  fi\n"
         "fi\n"
+        "insmod keystatus\n"
+        "set _nido_live_adv=0\n"
+        "if keystatus --shift; then\n"
+        "  set _nido_live_adv=1\n"
+        "elif keystatus --alt; then\n"
+        "  set _nido_live_adv=1\n"
+        "fi\n"
+        "if [ \"$_nido_live_adv\" = \"0\" ]; then\n"
+        "  if [ -f /boot/grub/nido-live-picker.cfg ]; then\n"
+        "    configfile /boot/grub/nido-live-picker.cfg\n"
+        "  fi\n"
+        "fi\n"
+        "# Advanced Live troubleshooting view (reached via Esc in Simple Picker or Shift/Alt at boot)\n"
+        "set timeout_style=menu\n"
+        "set timeout=-1\n"
+        "if [ -f /boot/grub/themes/nidoos/theme-advanced.txt ]; then\n"
+        "  set theme=/boot/grub/themes/nidoos/theme-advanced.txt\n"
+        "  export theme\n"
+        "fi\n"
         "# END NIDOOS GRUB THEME\n\n"
     )
     body = theme_block + body
     verify_block = (
         "# BEGIN NIDOOS VERIFY USB ENTRY\n"
-        f'menuentry "{brand_name} (Verify USB Integrity)" {{\n'
+        f'menuentry "{brand_name} (Verify USB Integrity)" --class usb {{\n'
         "\tset gfxpayload=keep\n"
         f"\tlinux\t/casper/vmlinuz locale={default_locale} quiet splash ---\n"
         "\tinitrd\t/casper/initrd\n"
@@ -247,6 +343,16 @@ if is_main_grub:
         body = body[: efi_marker.start()] + verify_block + body[efi_marker.start() :]
     else:
         body = body.rstrip("\n") + "\n" + verify_block
+    back_block = (
+        "\n# BEGIN NIDOOS BACK TO PICKER ENTRY\n"
+        'if [ -f /boot/grub/nido-live-picker.cfg ]; then\n'
+        'menuentry "Back to Boot Picker" --class back --hotkey=b {\n'
+        "\tconfigfile /boot/grub/nido-live-picker.cfg\n"
+        "}\n"
+        "fi\n"
+        "# END NIDOOS BACK TO PICKER ENTRY\n"
+    )
+    body = body.rstrip("\n") + back_block
 
 cfg_path.write_text(body + ("\n" if not body.endswith("\n") else ""), encoding="utf-8")
 PY
