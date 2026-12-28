@@ -12,6 +12,8 @@
   <strong>English</strong> ·
   <a href="docs/README.vi.md">Tiếng Việt</a> ·
   <a href="https://nidoos.nido-holdings.com">Website</a> ·
+  <a href="https://nidoos.nido-holdings.com/help">Help Center</a> ·
+  <a href="https://github.com/stevedat/Nido_OS/discussions">Community</a> ·
   <a href="https://sourceforge.net/projects/nidoos/">SourceForge</a> ·
   <a href="https://github.com/stevedat/Nido_OS/releases">Releases</a> ·
   <a href="CHANGELOG.md">Changelog</a>
