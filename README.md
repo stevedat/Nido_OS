@@ -25,11 +25,11 @@
 
 | Architecture | Target | Size | Direct CDN | Mirror |
 | :--- | :--- | ---: | :--- | :--- |
-| **`amd64`** | PC / Intel & AMD Laptops | `4.38 GiB` | [NidoOS-desktop-amd64.iso](https://pub-1972d169061247c2aec05aa7ba69026f.r2.dev/releases/v0.2.1/NidoOS-desktop-amd64.iso) | [SourceForge](https://sourceforge.net/projects/nidoos/files/v0.2.1/NidoOS-desktop-amd64.iso/download) |
-| **`arm64`** | Apple Silicon VMs / ARM64 UEFI | `2.88 GiB` | [NidoOS-desktop-arm64.iso](https://pub-1972d169061247c2aec05aa7ba69026f.r2.dev/releases/v0.2.1/NidoOS-desktop-arm64.iso) | [SourceForge](https://sourceforge.net/projects/nidoos/files/v0.2.1/NidoOS-desktop-arm64.iso/download) |
+| **`amd64`** | PC / Intel & AMD Laptops | `4.38 GiB` | [NidoOS-desktop-amd64.iso](https://downloads.nido-holdings.com/releases/v0.2.1/NidoOS-desktop-amd64.iso) | [SourceForge](https://sourceforge.net/projects/nidoos/files/v0.2.1/NidoOS-desktop-amd64.iso/download) |
+| **`arm64`** | Apple Silicon VMs / ARM64 UEFI | `2.88 GiB` | [NidoOS-desktop-arm64.iso](https://downloads.nido-holdings.com/releases/v0.2.1/NidoOS-desktop-arm64.iso) | [SourceForge](https://sourceforge.net/projects/nidoos/files/v0.2.1/NidoOS-desktop-arm64.iso/download) |
 
-- **Verify:** [`SHA256SUMS.txt`](https://pub-1972d169061247c2aec05aa7ba69026f.r2.dev/releases/v0.2.1/SHA256SUMS.txt) ([SourceForge](https://sourceforge.net/projects/nidoos/files/v0.2.1/SHA256SUMS.txt/download)) → `sha256sum --ignore-missing -c SHA256SUMS.txt`
-- **Metadata:** [`latest.json`](https://pub-1972d169061247c2aec05aa7ba69026f.r2.dev/latest.json) · [`release-manifest.json`](https://pub-1972d169061247c2aec05aa7ba69026f.r2.dev/releases/v0.2.1/release-manifest.json) · [`amd64.manifest`](https://pub-1972d169061247c2aec05aa7ba69026f.r2.dev/releases/v0.2.1/NidoOS-desktop-amd64.manifest) · [`arm64.manifest`](https://pub-1972d169061247c2aec05aa7ba69026f.r2.dev/releases/v0.2.1/NidoOS-desktop-arm64.manifest)
+- **Verify:** [`SHA256SUMS.txt`](https://downloads.nido-holdings.com/releases/v0.2.1/SHA256SUMS.txt) ([SourceForge](https://sourceforge.net/projects/nidoos/files/v0.2.1/SHA256SUMS.txt/download)) → `sha256sum --ignore-missing -c SHA256SUMS.txt`
+- **Metadata:** [`latest.json`](https://downloads.nido-holdings.com/latest.json) · [`release-manifest.json`](https://downloads.nido-holdings.com/releases/v0.2.1/release-manifest.json) · [`amd64.manifest`](https://downloads.nido-holdings.com/releases/v0.2.1/NidoOS-desktop-amd64.manifest) · [`arm64.manifest`](https://downloads.nido-holdings.com/releases/v0.2.1/NidoOS-desktop-arm64.manifest)
 
 ## Stack
 
