@@ -1,0 +1,135 @@
+name: Mirror NidoOS ISO to SourceForge FRS
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_id:
+        description: "Promoted release ID on CDN (e.g. v0.2.1)"
+        required: true
+        default: "v0.2.1"
+        type: string
+      arch:
+        description: "Architecture(s) to mirror"
+        required: true
+        default: "both"
+        type: choice
+        options:
+          - "both"
+          - "amd64"
+          - "arm64"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mirror-iso-sourceforge
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      RELEASE_ID: ${{ inputs.release_id }}
+      ARCH_MODE: ${{ inputs.arch }}
+      CDN_PUBLIC_URL: ${{ vars.CDN_PUBLIC_URL }}
+      SF_USER: nido-holdings
+      SF_PROJECT: nidoos
+    steps:
+      - name: Free runner disk space & install rsync
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL || true
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends curl openssh-client rsync coreutils
+          df -h
+
+      - name: Validate inputs and secrets
+        env:
+          SF_FRS_SSH_KEY: ${{ secrets.SF_FRS_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ ! "${RELEASE_ID}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9._-]+)?$ ]]; then
+            echo "ERROR: Invalid release_id: ${RELEASE_ID}" >&2
+            exit 1
+          fi
+          if [ -z "${CDN_PUBLIC_URL:-}" ]; then
+            echo "ERROR: Missing vars.CDN_PUBLIC_URL" >&2
+            exit 1
+          fi
+          if [ -z "${SF_FRS_SSH_KEY:-}" ]; then
+            echo "ERROR: Missing secrets.SF_FRS_SSH_KEY" >&2
+            exit 1
+          fi
+
+      - name: Download & SHA-256 verify release ISOs from CDN
+        run: |
+          set -euo pipefail
+          WORK_DIR="${RUNNER_TEMP}/sf-mirror/${RELEASE_ID}"
+          mkdir -p "${WORK_DIR}"
+          BASE="${CDN_PUBLIC_URL%/}/releases/${RELEASE_ID}"
+
+          curl -fsSL --retry 3 "${BASE}/SHA256SUMS.txt" -o "${WORK_DIR}/SHA256SUMS.txt"
+          curl -fsSL --retry 3 "${BASE}/release-manifest.json" -o "${WORK_DIR}/release-manifest.json"
+
+          ARCHES=()
+          if [ "${ARCH_MODE}" = "both" ]; then
+            ARCHES=(amd64 arm64)
+          else
+            ARCHES=("${ARCH_MODE}")
+          fi
+
+          for a in "${ARCHES[@]}"; do
+            curl -fsSL --retry 3 "${BASE}/NidoOS-desktop-${a}.manifest" -o "${WORK_DIR}/NidoOS-desktop-${a}.manifest"
+            echo "==> Downloading NidoOS-desktop-${a}.iso from ${BASE}..."
+            curl -fsSL --retry 3 --retry-delay 5 "${BASE}/NidoOS-desktop-${a}.iso" -o "${WORK_DIR}/NidoOS-desktop-${a}.iso"
+          done
+
+          echo "==> Verifying SHA-256 checksums before SourceForge FRS upload..."
+          (cd "${WORK_DIR}" && sha256sum --ignore-missing -c SHA256SUMS.txt)
+          ls -lh "${WORK_DIR}"
+
+      - name: Upload verified ISOs to SourceForge FRS via pinned SSH rsync
+        env:
+          SF_FRS_SSH_KEY: ${{ secrets.SF_FRS_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          WORK_DIR="${RUNNER_TEMP}/sf-mirror/${RELEASE_ID}"
+          SSH_DIR="$(mktemp -d "${RUNNER_TEMP}/sf-ssh.XXXXXX")"
+          chmod 700 "${SSH_DIR}"
+          trap 'rm -rf "${SSH_DIR}"' EXIT
+
+          KEY_FILE="${SSH_DIR}/id_ed25519"
+          KNOWN_HOSTS="${SSH_DIR}/known_hosts"
+
+          printf '%s\n' "${SF_FRS_SSH_KEY}" > "${KEY_FILE}"
+          chmod 600 "${KEY_FILE}"
+
+          # Pinned official frs.sourceforge.net host keys (strict host checking, no MITM)
+          cat > "${KNOWN_HOSTS}" <<'KH'
+          frs.sourceforge.net ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOQD35Ujalhh+JJkPvMckDlhu4dS7WH6NsOJ15iGCJLC
+          frs.sourceforge.net ssh-rsa AAAAB3NzaC1yc2EAAAABIwAAAQEA2uifHZbNexw6cXbyg1JnzDitL5VhYs0E65Hk/tLAPmcmm5GuiGeUoI/B0eUSNFsbqzwgwrttjnzKMKiGLN5CWVmlN1IXGGAfLYsQwK6wAu7kYFzkqP4jcwc5Jr9UPRpJdYIK733tSEmzab4qc5Oq8izKQKIaxXNe7FgmL15HjSpatFt9w/ot/CHS78FUAr3j3RwekHCm/jhPeqhlMAgC+jUgNJbFt3DlhDaRMa0NYamVzmX8D47rtmBbEDU3ld6AezWBPUR5Lh7ODOwlfVI58NAf/aYNlmvl2TZiauBCTa7OPYSyXJnIPbQXg6YQlDknNCr0K769EjeIlAfY87Z4tw==
+          KH
+          sed -i 's/^[[:space:]]*//' "${KNOWN_HOSTS}"
+          chmod 644 "${KNOWN_HOSTS}"
+
+          SSH_CMD="ssh -i ${KEY_FILE} -o StrictHostKeyChecking=yes -o UserKnownHostsFile=${KNOWN_HOSTS} -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=30"
+          REMOTE_DEST="${SF_USER}@frs.sourceforge.net:/home/frs/project/${SF_PROJECT}/${RELEASE_ID}/"
+
+          echo "==> Mirroring ${WORK_DIR}/ -> ${REMOTE_DEST}"
+          for attempt in 1 2 3; do
+            if rsync -av --partial --timeout=180 -e "${SSH_CMD}" "${WORK_DIR}/" "${REMOTE_DEST}"; then
+              echo "SourceForge FRS rsync succeeded on attempt ${attempt}."
+              break
+            fi
+            if [ "${attempt}" -eq 3 ]; then
+              echo "ERROR: SourceForge FRS rsync failed after 3 attempts." >&2
+              exit 1
+            fi
+            echo "Attempt ${attempt} failed; waiting 20s before retry..."
+            sleep 20
+          done
+
+      - name: Cleanup runner workspace
+        if: always()
+        run: rm -rf "${RUNNER_TEMP}/sf-mirror" "${RUNNER_TEMP}/sf-ssh."* || true
