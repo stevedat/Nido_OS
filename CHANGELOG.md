@@ -4,6 +4,15 @@ All notable changes to **NidoOS** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.0.1] - 2026-12-28 (Official Production LTS)
+
+### Added
+- **4-Tier Self-Service Help Center & Offline System KB (`nido-desktop-settings 0.2.107`, `nido-hub 0.3.52`):** Integrated the full NidoOS Help Center guides (USB install, BitLocker-safe dual-boot with `nido-boot-ctl`, Intel MacBook APFS & Broadcom Wi-Fi, NVIDIA Wayland MOK, Btrfs rollback, offline support bundle) directly into `nido-kb` so NidoAI answers accurately offline; added direct Help Center & GitHub Discussions links across all 8 languages in NidoHub (`0.3.52`) and `nido-doctor`; launched the 8-language Help Center at `https://nidoos.nido-holdings.com/help` protected by Turnstile anti-bot verification and multi-layer anti-spam guards.
+
+### Fixed
+- **App Launcher 5-Column Geometry, Theme Icons & Deduplication (`nido-shell` v15 / `0.2.106–0.2.107`):** Overrode Yaru `28em` modal cap, accounted for display scale factor and St `content-box` tile chrome so the 5-column App Launcher grid never clips horizontally on `1280×800` screens, restored real full-color `Gio.AppInfo` icons under `NidoOS-Amber-Dark`, and deduplicated duplicate `Brave Web Browser` entries out of the box on Live USB.
+- **Boot Picker CLI Reference (`nido-boot-ctl`):** Standardized Help Center and offline `nido-kb` playbook commands to use the public `/usr/bin/nido-boot-ctl` CLI instead of internal `/usr/libexec/ubuntu-nido/nido-boot-picker`.
+
 ## [1.0.0] - 2026-12-28 (Final Stable LTS)
 
 ### Added

@@ -17,9 +17,9 @@ on:
           - "arm64"
           - "both"
       release_id:
-        description: "Target release ID under releases/<release_id>/ (e.g. v1.0.0)"
+        description: "Target release ID under releases/<release_id>/ (e.g. v1.0.1)"
         required: true
-        default: "v1.0.0"
+        default: "v1.0.1"
         type: string
       allow_overwrite_release:
         description: "Allow overwriting an existing releases/<release_id>/ prefix"

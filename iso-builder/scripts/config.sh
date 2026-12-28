@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Ubuntu-Nido ISO builder configuration
 
-NIDO_VERSION="${NIDO_VERSION:-1.0.0}"
+NIDO_VERSION="${NIDO_VERSION:-1.0.1}"
 UBUNTU_VERSION="${UBUNTU_VERSION:-26.04}"
 TARGET_ARCH="${TARGET_ARCH:-amd64}"
 

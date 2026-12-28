@@ -3,7 +3,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Share a real machine running **NidoOS 1.0.0 LTS** or a workflow you built! Hardware reports help us expand the verified list at [nidoos.nido-holdings.com/hardware](https://nidoos.nido-holdings.com/hardware).
+        Share a real machine running **NidoOS 1.0.1 LTS** or a workflow you built! Hardware reports help us expand the verified list at [nidoos.nido-holdings.com/hardware](https://nidoos.nido-holdings.com/hardware).
   - type: input
     id: device
     attributes:
