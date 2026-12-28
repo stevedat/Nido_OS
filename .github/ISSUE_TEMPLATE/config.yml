@@ -1,14 +1,17 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Official NidoOS Help Center & Support-Bundle Analyzer
+    url: https://nidoos.nido-holdings.com/help
+    about: Step-by-step USB install, dual-boot, hardware/Wi-Fi guides, and a 100% local support-bundle.txt diagnostic analyzer.
   - name: Official NidoOS Website & Downloads
-    url: https://nidoos.nido-holdings.com
-    about: Download amd64/arm64 ISOs, verify SHA-256 checksums, and read release notes.
+    url: https://nidoos.nido-holdings.com/hardware
+    about: Download amd64/arm64 ISOs, verify SHA-256 checksums, and check tested hardware compatibility.
   - name: Community Discussions & Q&A
     url: https://github.com/stevedat/Nido_OS/discussions
     about: Ask installation questions, share hardware reports, or discuss ideas.
   - name: Security Vulnerability Report
     url: https://github.com/stevedat/Nido_OS/security/policy
     about: Please do not report security vulnerabilities in public issues. Follow the private disclosure instructions here.
-  - name: Documentation (Tiếng Việt)
-    url: https://github.com/stevedat/Nido_OS/blob/main/docs/README.vi.md
-    about: Yêu cầu phần cứng, liên kết tải bộ cài và hướng dẫn build bằng tiếng Việt.
+  - name: Hướng dẫn & Trợ giúp (Tiếng Việt)
+    url: https://nidoos.nido-holdings.com/vi/help
+    about: Hướng dẫn cài đặt, chạy song song Dual-boot, xử lý Wi-Fi/driver và phân tích gói hỗ trợ ngoại tuyến bằng tiếng Việt.

@@ -1,0 +1,40 @@
+title: "[Help] "
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Before posting:** Check the [NidoOS Help Center](https://nidoos.nido-holdings.com/help) or drop your `support-bundle.txt` into our 100% local browser analyzer for instant fixes.
+  - type: dropdown
+    id: topic
+    attributes:
+      label: Topic
+      options:
+        - USB Creation & Installation
+        - Dual-Boot (Windows / macOS / GRUB)
+        - Hardware, Wi-Fi, GPU, Audio or Printers
+        - Updates, Btrfs Snapshot & Recovery
+        - NidoOffice, NidoBox, SenBoard or NidoAI
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: machine
+    attributes:
+      label: Computer Model & Specs
+      placeholder: "e.g. MacBook Air 2015 (8 GB RAM) / Dell Latitude 7490 / Ryzen 5 Desktop"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened & what have you tried?
+      placeholder: Describe the issue clearly.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Redacted Offline Support Bundle (recommended)
+      description: "Run `nido-telemetry export-support-bundle` (or NidoHub -> Security, Privacy & Support -> Export file) and paste the Hardware Tier + WARN/FAIL lines here."
+      render: text

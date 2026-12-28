@@ -1,0 +1,20 @@
+title: "[Tested Hardware] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Share a real machine running **NidoOS 1.0.0 LTS** or a workflow you built! Hardware reports help us expand the verified list at [nidoos.nido-holdings.com/hardware](https://nidoos.nido-holdings.com/hardware).
+  - type: input
+    id: device
+    attributes:
+      label: Device Model, CPU, GPU & RAM
+      placeholder: "e.g. ThinkPad T480 · Intel i5-8350U · 16 GB RAM · NVMe"
+    validations:
+      required: true
+  - type: textarea
+    id: status
+    attributes:
+      label: What works out of the box (Wi-Fi, Sleep, Audio, Dual-boot, Boot time)?
+      placeholder: Paste `nido-doctor --hw-audit` summary if available.
+    validations:
+      required: true
