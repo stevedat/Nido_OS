@@ -4,6 +4,18 @@ All notable changes to **NidoOS** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.0.0] - 2026-12-28 (Final Stable LTS)
+
+### Added
+- **Full 8-Language Desktop Localization (`vi`, `en`, `zh`, `ja`, `ko`, `fr`, `de`, `es`):** 100% UI coverage across NidoHub (`0.3.51`), NidoAI, `nido-pkg-helper`, and Nido Calm Shell with live `AccountsService` D-Bus language sync and instant hot reload without re-login.
+- **Zero-PII Telemetry, Crash Triage & Offline Support Bundle (`nido-desktop-settings 0.2.104`):** Opt-in Zero-PII telemetry routed to `https://telemetry.nido-holdings.com`, 4 coarse hardware buckets (`cpuVendor`, `ramBucket`, `gpuVendor`, `formFactor`), 1-click **Export Offline Support Bundle** (`nido-telemetry export-support-bundle`, `0600` redacted diagnostics usable on Live USB without internet), passive Zero-IP APT/ISO counters, and staged `resolute-testing` APT channel support.
+- **Canonical Download CDN (`https://downloads.nido-holdings.com`):** Dedicated range-resumable ISO/manifest delivery with SHA-256 verification and automatic SourceForge FRS mirroring.
+- **Bare-Metal Hardware & Boot Hardening:** LUKS-safe `/boot` GRUB theme, HiDPI 2K/4K GRUB Icon Boot Picker with BitLocker-safe `UEFI BootNext` switching (Windows / macOS APFS / Linux), NVIDIA Wayland suspend/resume guard, Secure Boot MOK check, Intel/AMD VA-API & Vulkan acceleration, and Broadcom `wl` live Wi-Fi autoload.
+- **Pre-installed & Curated Ecosystem:** NidoOffice `0.13.8`, NidoBox `1.5.30` (LocalSend v2.1 LAN sharing & offline OCR), SenBoard `vielotus 2.1.8`, Nido Browser Companion `0.1.8`, Edu-Type WebApp, plus curated APT Store entries (`EqnTide 1.14.0`, `Luti English Conqueror 1.0.4-16`, `NidoCut 0.6.7`).
+
+### Fixed
+- Resolved a WebApp creator dialog crash (`TypeError: clamp_dialog_size()` invalid `min_w` keyword) in NidoHub (`0.3.50+`) and fixed GTK4 `TextView` 1-line collapse on long Markdown tables in NidoAI.
+
 ## [0.2.1] - 2026-12-17
 
 ### Added

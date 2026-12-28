@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       release_id:
-        description: "Promoted release ID on CDN (e.g. v0.2.1)"
+        description: "Promoted release ID on CDN (e.g. v1.0.0)"
         required: true
-        default: "v0.2.1"
+        default: "v1.0.0"
         type: string
       arch:
         description: "Architecture(s) to mirror"

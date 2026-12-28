@@ -17,9 +17,9 @@ on:
           - "arm64"
           - "both"
       release_id:
-        description: "Target release ID under releases/<release_id>/ (e.g. v0.2.1)"
+        description: "Target release ID under releases/<release_id>/ (e.g. v1.0.0)"
         required: true
-        default: "v0.2.1"
+        default: "v1.0.0"
         type: string
       allow_overwrite_release:
         description: "Allow overwriting an existing releases/<release_id>/ prefix"
@@ -28,6 +28,11 @@ on:
         type: boolean
       sync_legacy_latest_files:
         description: "Also copy ISO/checksums into legacy latest/ prefix (doubles ISO storage)"
+        required: false
+        default: false
+        type: boolean
+      prune_old_releases:
+        description: "After live verification passes, delete old releases/* (except release_id), staging/, and legacy latest/ from R2 (never touches web-media/)"
         required: false
         default: false
         type: boolean
@@ -51,6 +56,7 @@ jobs:
       RELEASE_ID: ${{ inputs.release_id }}
       ALLOW_OVERWRITE: ${{ inputs.allow_overwrite_release }}
       SYNC_LEGACY: ${{ inputs.sync_legacy_latest_files }}
+      PRUNE_OLD: ${{ inputs.prune_old_releases }}
       CDN_BUCKET: ${{ vars.CDN_BUCKET || 'nidoos-releases' }}
       CDN_PUBLIC_URL: ${{ vars.CDN_PUBLIC_URL }}
       RCLONE_CONFIG_CDN_TYPE: s3
@@ -310,3 +316,27 @@ jobs:
           assert live_sums == expected_sums, "SHA256SUMS.txt mismatch"
           print("OK latest.json & SHA256SUMS.txt verified live.")
           PY
+
+      - name: Prune superseded releases from R2 (keep latest promoted release + web-media only)
+        if: inputs.prune_old_releases == true
+        run: |
+          set -euo pipefail
+          echo "==> Auditing top-level releases/ prefixes on cdn:${CDN_BUCKET}..."
+          for dir in $(rclone lsf --dirs-only "cdn:${CDN_BUCKET}/releases/" 2>/dev/null || true); do
+            clean="${dir%/}"
+            if [ -n "${clean}" ] && [ "${clean}" != "${RELEASE_ID}" ]; then
+              echo "==> Purging superseded release prefix: releases/${clean}/"
+              rclone purge "cdn:${CDN_BUCKET}/releases/${clean}" --retries=5
+            fi
+          done
+          if rclone lsf "cdn:${CDN_BUCKET}/staging/" >/dev/null 2>&1; then
+            echo "==> Purging staging/ prefix..."
+            rclone purge "cdn:${CDN_BUCKET}/staging" --retries=5 || true
+          fi
+          if [ "${SYNC_LEGACY}" != "true" ] && rclone lsf "cdn:${CDN_BUCKET}/latest/" >/dev/null 2>&1; then
+            echo "==> Purging legacy latest/ ISO duplicates..."
+            rclone purge "cdn:${CDN_BUCKET}/latest" --retries=5 || true
+          fi
+          echo "==> Remaining release prefixes on cdn:${CDN_BUCKET}:"
+          rclone lsf --dirs-only "cdn:${CDN_BUCKET}/releases/" || true
+          rclone lsf "cdn:${CDN_BUCKET}/latest.json" || true
