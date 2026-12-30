@@ -1,4 +1,4 @@
-# Third-Party & Upstream Provenance (NidoOS v0.2.x)
+# Third-Party & Upstream Provenance (NidoOS 1.0.x LTS)
 
 This ledger records every upstream base system, first-party external package, bundled binary/asset, and curated vendor repository consumed by NidoOS (`amd64` and `arm64`).
 
@@ -7,11 +7,11 @@ This ledger records every upstream base system, first-party external package, bu
 | Component | Version / Suite | Upstream Source | License | Integrity Verification |
 | --- | --- | --- | --- | --- |
 | Ubuntu Desktop LTS | `26.04` (`resolute`) / `24.04` (`noble`) | `https://ubuntu.com` | Mixed OSI | Official Ubuntu archive GPG keys (`archive.ubuntu.com`, `ports.ubuntu.com`, `security.ubuntu.com`; optional `mirror.bizflycloud.vn` on `amd64` only) |
-| Sen Việt (`vielotus`) | `>= 2.0.13` | `https://github.com/stevedat/VieLotus-IM` | GPL-3.0 (commercial dual-license available upstream) | GPG-signed NidoOS APT repo + release SHA-256 check (`0150-vielotus-im.hook.chroot`) |
-| NidoBox (`nidobox`) | `>= 1.5.17+nido4` | `https://apt.nido-holdings.com` / `https://github.com/stevedat/nidobox-releases` | NidoOS First-Party | GPG-signed NidoOS APT repo (`0160-nidobox.hook.chroot`) |
-| NidoOffice Desktop | `>= 0.13.3-1` (tracks latest release) | `https://github.com/stevedat/nidooffice-releases` | NidoOS First-Party | Release `SHA256SUMS.txt` verification in `install-runtime.sh` (`0170-nidooffice-desktop.hook.chroot`) |
-| NidoCut (`nidocut`) | `0.4.0` | `https://apt.nido-holdings.com` / `https://github.com/stevedat/nidocut-releases` | NidoOS First-Party | GPG-signed NidoOS APT repo |
-| Nido Browser Companion (`nido-browser-companion`) | `0.1.5` | `https://apt.nido-holdings.com` | NidoOS First-Party | GPG-signed NidoOS APT repo + signed AMO extension |
+| Sen Việt / SenBoard (`vielotus`) | `>= 2.1.8` | `https://github.com/stevedat/VieLotus-IM` | GPL-3.0 (commercial dual-license available upstream) | GPG-signed NidoOS APT repo + release SHA-256 check (`0150-vielotus-im.hook.chroot`) |
+| NidoBox (`nidobox`) | `>= 1.5.30` | `https://apt.nido-holdings.com` / `https://github.com/stevedat/nidobox-releases` | NidoOS First-Party | GPG-signed NidoOS APT repo (`0160-nidobox.hook.chroot`) |
+| NidoOffice Desktop | `>= 0.13.8-2` (tracks latest release) | `https://github.com/stevedat/nidooffice-releases` | NidoOS First-Party | Release `SHA256SUMS.txt` verification in `install-runtime.sh` (`0170-nidooffice-desktop.hook.chroot`) |
+| NidoCut (`nidocut`) | `0.6.7` / `0.6.8` | `https://apt.nido-holdings.com` / `https://github.com/stevedat/nidocut-releases` | NidoOS First-Party | GPG-signed NidoOS APT repo (curated store, optional) |
+| Nido Browser Companion (`nido-browser-companion`) | `0.1.8` | `https://apt.nido-holdings.com` | NidoOS First-Party | GPG-signed NidoOS APT repo + signed AMO extension |
 
 ## 2. Bundled Upstream Tools, Fonts & Artwork
 
@@ -46,3 +46,15 @@ All third-party APT vendors configured through `nido-hub` (`packages/nido-hub/fi
 | Visual Studio Code | `https://packages.microsoft.com/repos/code` | Proprietary | `BC528686B50D79E339D3721CEB3E94ADBE1229CF` |
 | Docker CE | `https://download.docker.com/linux/ubuntu` | Apache-2.0 | `9DC858229FC7DD38854AE2D88D81803C0EBFCD88`, `D3306A018370199E527AE7997EA0A9C3F273FCD8` |
 | Flathub (fallback remote) | `https://dl.flathub.org/repo/flathub.flatpakrepo` | Mixed | Flatpak GPG repo verification + host-arch filtering in `app_store.py` |
+
+## 4. Release Verification & Signed-APT Supply-Chain Audit
+
+Official dual-arch NidoOS ISOs are assembled publicly by the open-source recipe workflows in `https://github.com/stevedat/Nido_OS` from two verified package sources:
+
+1. **Official Ubuntu LTS archives** (`archive.ubuntu.com`, `ports.ubuntu.com`, `security.ubuntu.com`), verified with Ubuntu's keyring.
+2. **Signed NidoOS APT repository** (`https://apt.nido-holdings.com`), signed with OpenPGP primary fingerprint `AC980631CB8BA9D2602A0990528AF2083F61DC2F` and carrying per-package `.sha256` + `.asc` integrity manifests verified by `nido-security-verify` and `nido-doctor`.
+
+Every published ISO release ships four auditable files under `https://downloads.nido-holdings.com/releases/<tag>/`:
+- `SHA256SUMS.txt` — canonical SHA-256 digests for `NidoOS-desktop-amd64.iso` and `NidoOS-desktop-arm64.iso`.
+- `release-manifest.json` — exact public recipe `commit_sha`, GitHub Actions `build_run_id`, byte sizes, and package counts.
+- `NidoOS-desktop-{amd64,arm64}.manifest` — complete sorted `Package<TAB>Version` inventory of every `.deb` baked into each ISO.
